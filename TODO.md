@@ -46,7 +46,7 @@
 ## Verificación de entrega
 
 - [x] `npm run typecheck` termina sin errores.
-- [x] `npm test` ejecuta 63 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, deduplicación del título, formatos, historial/diffs, plantillas, recuperación y selección semántica.
+- [x] `npm test` ejecuta 66 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, deduplicación del título, formatos, historial/diffs, plantillas, recuperación, selección semántica y creación de conectores.
 - [x] `npm run build` genera la SPA, el Worker de análisis, el Worker Cloudflare separado, los artefactos WASM de Transformers.js, el manifiesto y el Service Worker.
 - [x] El repositorio canónico de GitHub se utilizó como fuente de trabajo y conserva el flujo de build estático.
 
@@ -59,14 +59,14 @@
 - [x] Biblioteca local de plantillas versionada, validada, migrable desde el formato anterior, limitada por tamaño y con remapeo de IDs/referencias. Aplicar preserva identidad e historial del proyecto destino.
 - [x] Undo/redo semántico por snapshots disponible en canvas, documentos, presentaciones, tableros y cronogramas; soporta agrupación de escritura/arrastre y un máximo de 80 snapshots por sesión.
 - [x] Historial visible guarda diffs antes/después por campo, los compara en paneles visuales y muestra las 12 operaciones más recientes tanto en canvas como en editores especializados; el registro persistido conserva hasta 100 operaciones por proyecto.
-- [x] El editor manual de conectores permite destino, etiqueta, dirección, puerto de origen/destino (auto, superior, derecho, inferior o izquierdo), edición de puertos y eliminación; se validan endpoints y duplicados.
+- [x] El editor de conectores permite crear enlaces tocando origen y destino directamente en el lienzo; resalta el origen, anuncia el siguiente paso, desactiva el arrastre mientras está activo y permite cancelar con Escape. El inspector conserva destino, etiqueta, dirección, puertos (auto, superior, derecho, inferior o izquierdo), edición y eliminación; se validan endpoints y duplicados.
 - [x] Exportación SVG autocontenida con escaping XML, whitelist de color, formas, flechas, etiquetas y puertos probados; los diagramas de nodos también descargan PNG local a 2400×1600.
 - [ ] Añadir exportación PNG fiel de las vistas especializadas (matriz, ciclos, Venn, tablero, cronograma, documentos y presentaciones); la opción se oculta en esos tipos para no descargar una imagen parcial.
 - [x] API ejecutable de adaptadores de formato confiables integrados al build: registro tipado, dispatch por extensión y funciones parser/exporter reales. Plugins JSON externos sólo agregan metadatos; no se evalúa JavaScript arbitrario.
 - [ ] Carga dinámica de código aportado por usuarios aún no habilitada; requiere un sandbox con aislamiento/permisos auditados y pruebas ante código malicioso, no sólo un registro de metadatos.
 - [x] Extracción HTML usa DOMParser en documento inerte, descarta elementos activos/embebidos y limita la fuente a 2 MB; importación de archivos limita a 10 MB.
 - [x] El workflow `.github/workflows/ci.yml` automatiza typecheck, suite de pruebas y build en pushes y pull requests.
-- [x] `npm run typecheck`, `npm test` (52 pruebas) y `npm run build` pasan localmente con IA, generación desde texto, PNG y scroll táctil móvil.
+- [x] `npm run build` (incluye `tsc -b`), `npm test` (66 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil y modo de conexión directa.
 - [x] CI (run `42858873126`) y GitHub Pages (run `42858868611`) terminaron con éxito para `7caa41a`; la URL pública responde HTTP 200.
 - [x] Smoke test en la página pública: URL CORS bloqueada lleva a consentimiento, el Worker entrega texto para análisis local y se crea un mapa editable con dos hallazgos y sus fuentes; la descarga PNG es válida y mide 2400×1600.
 - [x] Matriz comparativa con opciones/criterios/celdas editables, ciclo con orden y cierre explícito, y conjuntos A/B con pertenencia e intersección editables; sus estructuras y referencias de página se guardan localmente, CSV/Markdown exportan datos semánticos y JSON conserva relaciones de ciclo/página.
@@ -84,3 +84,12 @@
 ## Herramientas ampliadas incorporadas
 
 La entrega actual incluye en Documentos la importación `.txt/.md`, formato Markdown, tablas, código, enlaces, búsqueda/reemplazo, esquema navegable, preview, copiar y métricas. Presentaciones permite vincular diagramas, duplicar y reordenar diapositivas. Todos los editores exponen utilidades para copiar JSON y descargar `.glyphind`; la plataforma remota conserva además historial con diff, Mermaid/Excalidraw, generación desde texto, editores de matriz/ciclo/conjuntos, conectores semánticos, compartir desde PWA y lectura URL con consentimiento.
+
+## Prioridades UX basadas en referentes
+
+- [x] Comparación de patrones de Miro, FigJam, Whimsical, Lucidchart y Excalidraw guardada en `docs/COMPARATIVA_UX_COMPETIDORES.md`, con fuentes oficiales y traducción a prioridades de Glyphind.
+- [ ] Añadir acciones contextuales «crear elemento conectado» y «conectar con existente» desde un nodo seleccionado; mostrar y permitir cambiar la dirección sugerida, con equivalentes táctiles claros.
+- [ ] Editar relaciones desde el lienzo: seleccionar y reconectar extremos; ajustar ruta, flechas y etiqueta contextualmente, sin perder anclajes.
+- [ ] Añadir alineación/distribución reversible para selecciones múltiples; conservar o rerutear conectores de forma previsible y explicar la política antes de aplicar.
+- [ ] Incorporar rejilla/snap con estado visible y anulación temporal para movimiento libre.
+- [ ] Hacer prueba real con TalkBack/VoiceOver y comprobar acciones esenciales del canvas con interacción táctil, no solo lector automático.

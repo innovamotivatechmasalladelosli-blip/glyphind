@@ -1195,3 +1195,10 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .combine-output-option { padding: 11px 8px; border: 1px solid var(--line); border-radius: 8px; color: #69675f; background: #fff; font-size: 11px; }
 .combine-output-option.is-active { border-color: var(--ink); color: #fff; background: var(--ink); }
 @media (max-width: 620px) { .combine-output-grid { grid-template-columns: 1fr; } }
+
+/* Conexión directa de elementos: el origen se mantiene reconocible y la guía no desaparece en móvil. */
+.diagram-node.is-connect-source { outline: 3px solid #557a63; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(85, 122, 99, .13), 0 8px 24px rgba(39, 62, 46, .12); }
+.canvas-help.connect-mode-help { display: inline-flex; align-items: center; color: #315b40; font-weight: 650; }
+@media (max-width: 720px) {
+  .canvas-help.connect-mode-help { display: inline-flex; flex: 1 1 100%; min-height: 34px; padding: 6px 9px; border-radius: 8px; background: #edf4ee; font-size: 11px; line-height: 1.35; }
+}
