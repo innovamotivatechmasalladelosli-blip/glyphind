@@ -62,7 +62,19 @@ export type BoardColumn = { id: string; title: string; cards: BoardCard[]; wipLi
 export type TimelineItem = { id: string; title: string; date: string; detail: string; duration?: string; dependsOn?: string[] };
 export type MatrixData = { columns: string[]; cells: Record<string, Record<string, string>> };
 export type CycleData = { closedLoop: boolean };
-export type ProjectData = { document?: string; documentPages?: DocumentPage[]; slides?: Slide[]; board?: BoardColumn[]; timeline?: TimelineItem[]; matrix?: MatrixData; cycle?: CycleData };
+export type WorkspaceNotePage = { id: string; title: string; content: string };
+export type ProjectData = {
+  document?: string;
+  documentPages?: DocumentPage[];
+  slides?: Slide[];
+  board?: BoardColumn[];
+  timeline?: TimelineItem[];
+  matrix?: MatrixData;
+  cycle?: CycleData;
+  workspaceContent?: string;
+  workspaceAccent?: 'default' | 'sage' | 'indigo' | 'clay';
+  workspacePages?: WorkspaceNotePage[];
+};
 
 export type Project = {
   schemaVersion: 1;
