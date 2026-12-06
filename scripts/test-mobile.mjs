@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 
@@ -75,9 +76,100 @@ try {
     const downloadBox = await page.locator('.editor-actions .export-menu').boundingBox();
     const overlap = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
     assert.ok(indicatorBox && toolsBox && downloadBox && !overlap(indicatorBox, toolsBox) && !overlap(indicatorBox, downloadBox), `${width}px: controles del editor solapados`);
+    assert.ok(await page.locator('.workspace-tools-trigger').innerText().then((text) => text.includes('Herramientas')), `${width}px: la acción Herramientas debe tener una etiqueta visible`);
+    const nav = page.locator('.workspace-tool-nav');
+    const navSize = await nav.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth }));
+    assert.ok(navSize.width >= navSize.scrollWidth, `${width}px: la barra de herramientas no debe ocultar opciones tras un deslizamiento horizontal`);
+    for (const button of await page.locator('.workspace-tool-nav button').all()) {
+      const box = await button.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 667, `${width}px: herramienta fuera de pantalla`);
+    }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px: editor desborda horizontalmente`);
     await context.close();
     console.log(`✓ Encabezado del editor: ${width}px`);
+  }
+
+  for (const width of [320, 375]) {
+    const context = await browser.newContext({ viewport: { width, height: 667 }, isMobile: true, hasTouch: true, acceptDownloads: true });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Nuevo proyecto', exact: true }).first().click();
+    await page.getByLabel('Nombre del proyecto').fill('Tablero de prueba móvil');
+    await page.locator('.more-type-options summary').click();
+    await page.locator('.project-modal .type-choice').filter({ hasText: 'Tablero' }).click();
+    await page.getByRole('button', { name: 'Crear proyecto', exact: true }).click();
+    const stagePicker = page.getByLabel('Elegir etapa del tablero');
+    assert.ok(await stagePicker.isVisible(), `${width}px: se debe poder cambiar de etapa sin deslizar el tablero`);
+    await page.getByLabel('Título de tarjeta Primera tarjeta en Entrada').fill('Preparar propuesta');
+    await page.getByLabel('Prioridad de Preparar propuesta').selectOption('high');
+    await page.getByLabel('Fecha límite de Preparar propuesta').fill('2026-01-01');
+    await page.getByLabel('Responsable de Preparar propuesta').fill('Ana');
+    await page.getByLabel('Etiquetas de Preparar propuesta').fill('cliente, móvil');
+    await page.getByLabel('Buscar por tarea, detalle, responsable o etiqueta').fill('cliente');
+    await page.getByLabel('Filtrar por prioridad').selectOption('high');
+    await page.getByLabel('Filtrar por fecha límite').selectOption('overdue');
+    assert.equal(await page.locator('.board-filter-row [role="status"]').innerText(), '1 de 1 tareas', `${width}px: los filtros combinados deben encontrar la tarea correcta`);
+    assert.equal(await page.locator('.board-summary').innerText().then((text) => text.includes('1 vencidas sin cerrar')), true, `${width}px: el resumen debe destacar las tareas vencidas`);
+    await stagePicker.selectOption('progress');
+    assert.equal(await page.locator('.board-column.is-mobile-active').getByRole('textbox').first().isVisible(), true, `${width}px: la etapa elegida debe mostrarse`);
+    await page.getByLabel('Buscar por tarea, detalle, responsable o etiqueta').fill('');
+    await page.getByLabel('Filtrar por prioridad').selectOption('all');
+    await page.getByLabel('Filtrar por fecha límite').selectOption('all');
+    await page.getByRole('button', { name: 'Nueva tarjeta', exact: true }).click();
+    assert.ok(await page.getByLabel('Título de tarjeta Nueva tarjeta en En progreso').isVisible(), `${width}px: una tarjeta nueva debe añadirse a la etapa visible`);
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Descargar/ }).click();
+    await page.getByRole('button', { name: 'CSV de elementos' }).click();
+    const download = await downloadPromise;
+    const csv = await readFile(await download.path(), 'utf8');
+    assert.match(csv, /Preparar propuesta/);
+    assert.match(csv, /Ana/);
+    assert.match(csv, /cliente, móvil/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px: tablero sin desbordamiento horizontal`);
+    await context.close();
+    console.log(`✓ Tablero móvil, filtros y exportación completa: ${width}px`);
+  }
+
+  for (const width of [320, 375]) {
+    const context = await browser.newContext({ viewport: { width, height: 667 }, isMobile: true, hasTouch: true, acceptDownloads: true });
+    const page = await context.newPage();
+    const projects = [
+      { schemaVersion: 1, id: 'canvas-source', name: 'Plan de lanzamiento', type: 'flow', updated: 1, nodes: [{ id: 'validate', label: 'Validar con clientes', detail: 'Hablar con tres usuarios', x: 42, y: 38, tone: 'blue' }], edges: [], groups: [], pages: [], sources: [] },
+      { schemaVersion: 1, id: 'document-source', name: 'Minuta de producto', type: 'document', updated: 1, nodes: [], edges: [], groups: [], pages: [], sources: [], data: { documentPages: [{ id: 'meeting-page', title: 'Acuerdos', content: '# Acuerdos\n- [ ] Enviar propuesta\n- [x] Revisar presupuesto' }], document: '# Acuerdos\n- [ ] Enviar propuesta\n- [x] Revisar presupuesto' } },
+      { schemaVersion: 1, id: 'linked-board', name: 'Tablero vinculado', type: 'board', updated: 1, nodes: [], edges: [], groups: [], pages: [], sources: [], data: { board: [{ id: 'backlog', title: 'Entrada', cards: [] }, { id: 'progress', title: 'En progreso', cards: [] }] } },
+    ];
+    await context.addInitScript((seed) => localStorage.setItem('glyphind-projects-v1', JSON.stringify(seed)), projects);
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.locator('.project-row').filter({ hasText: 'Tablero vinculado' }).locator('.project-main').click();
+    await page.locator('.board-source-import > summary').click();
+    const sourcePicker = page.getByLabel('Elegir canvas o documento de origen');
+    await sourcePicker.selectOption('canvas-source');
+    const canvasCandidate = page.locator('.board-import-item').filter({ hasText: 'Validar con clientes' });
+    await canvasCandidate.locator('input').check();
+    await page.getByRole('button', { name: 'Agregar como tareas' }).click();
+    await page.getByLabel('Título de tarjeta Validar con clientes en Entrada').waitFor();
+    assert.equal(await page.locator('.board-card-source').filter({ hasText: 'Canvas · Plan de lanzamiento' }).count(), 1, `${width}px: la tarea del canvas debe conservar su origen`);
+    await sourcePicker.selectOption('document-source');
+    const documentCandidate = page.locator('.board-import-item').filter({ hasText: 'Enviar propuesta' });
+    await documentCandidate.locator('input').check();
+    assert.equal(await page.locator('.board-import-item').filter({ hasText: 'Revisar presupuesto' }).count(), 0, `${width}px: no se deben importar casillas ya marcadas`);
+    await page.getByRole('button', { name: 'Agregar como tareas' }).click();
+    await page.getByLabel('Título de tarjeta Enviar propuesta en Entrada').waitFor();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Descargar/ }).click();
+    await page.getByRole('button', { name: 'CSV de elementos' }).click();
+    const download = await downloadPromise;
+    const csv = await readFile(await download.path(), 'utf8');
+    assert.match(csv, /Minuta de producto/);
+    assert.match(csv, /Origen/);
+    await sourcePicker.selectOption('canvas-source');
+    assert.equal(await page.locator('.board-import-item').filter({ hasText: 'Validar con clientes' }).locator('input').isDisabled(), true, `${width}px: el mismo nodo no debe importarse dos veces`);
+    const sourceButton = page.locator('.board-card-source').filter({ hasText: 'Canvas · Plan de lanzamiento' }).getByRole('button', { name: 'Abrir origen' });
+    await sourceButton.click();
+    await page.getByRole('heading', { name: 'Plan de lanzamiento', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px: el flujo vinculado no debe desbordar horizontalmente`);
+    await context.close();
+    console.log(`✓ Importación de tareas con origen navegable: ${width}px`);
   }
 } finally {
   await browser?.close();

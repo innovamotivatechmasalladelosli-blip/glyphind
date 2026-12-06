@@ -1660,3 +1660,93 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .chat-scope-warning { margin: 8px 0 0; color: #854d20; font-size: 11px; line-height: 1.45; }
 .chat-scope-warning button { min-height: 32px; padding: 4px 7px; border-radius: 6px; color: #70401b; background: #f9eee2; font-size: 11px; font-weight: 700; }
 @media (max-width: 760px) { .chat-scope-warning button { min-height: 44px; } }
+
+
+/* Acciones y propiedades del tablero: lectura clara y flujos reales de seguimiento. */
+.board-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; color: #5f5d55; font-size: 11px; }
+.board-summary strong, .board-summary span { display: inline-flex; align-items: center; min-height: 25px; padding: 4px 8px; border: 1px solid #e5e2d9; border-radius: 999px; background: #fffefa; }
+.board-summary span { color: #8b4a37; border-color: #f0d5cc; background: #fff5f0; }
+.board-filter-row { flex-wrap: wrap; }
+.board-filter-row .board-search { min-width: min(100%, 270px); }
+.board-filter-control { display: grid; gap: 4px; min-width: 145px; color: #625f57; font-size: 10px; font-weight: 650; }
+.board-filter-control select, .board-stage-picker select { min-height: 42px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; color: #393832; background: #fffefa; font: 500 12px 'DM Sans', sans-serif; }
+.board-stage-picker { display: none; }
+.board-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px 0; border-top: 1px solid #f0eee8; }
+.board-card-field { display: grid; align-content: start; gap: 4px; min-width: 0; color: #625f57; font-size: 10px; font-weight: 650; }
+.board-card-field input, .board-card-field select { width: 100%; min-width: 0; min-height: 36px; padding: 6px 7px; border: 1px solid #e5e2d9; border-radius: 6px; color: #393832; background: #fff; font: 500 11px 'DM Sans', sans-serif; }
+.board-card.priority-high { border-left: 3px solid #be614a; }
+.board-card.priority-medium { border-left: 3px solid #c48b33; }
+.board-card.priority-low { border-left: 3px solid #668c70; }
+.board-card-date-warning, .board-card-date-today { width: fit-content; padding: 4px 7px; border-radius: 999px; color: #8b3e2d; background: #fff0e9; font-size: 10px; font-weight: 700; }
+.board-card-date-today { color: #76571d; background: #fff7df; }
+@media (max-width: 760px) {
+  .board-filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; }
+  .board-filter-row .board-search { grid-column: 1 / -1; width: 100%; }
+  .board-filter-control { min-width: 0; }
+  .board-filter-control select { width: 100%; min-height: 44px; }
+  .board-filter-row > span { grid-column: 1 / -1; }
+  .board-stage-picker { display: grid; gap: 5px; margin: 9px 0 12px; color: #625f57; font-size: 11px; font-weight: 650; }
+  .board-stage-picker select { width: 100%; min-height: 46px; font-size: 16px; }
+  .board-workspace { display: block; overflow: visible; }
+  .board-column { display: none; min-height: 0; }
+  .board-column.is-mobile-active { display: block; }
+  .board-card-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-card input, .board-card textarea, .board-card-field input, .board-card-field select { font-size: 16px; }
+  .board-card-field input, .board-card-field select { min-height: 44px; }
+  .board-move-label select { min-height: 44px; font-size: 16px; }
+  .workspace-editor-root { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
+  .workspace-tool-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; justify-content: stretch; gap: 2px; overflow: visible; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  .workspace-tool-group, .workspace-tool-group-buttons { display: contents; }
+  .workspace-tool-group-label { display: none; }
+  .workspace-tool-nav button { width: 100%; min-width: 0; min-height: 46px; flex: initial; gap: 3px; padding: 3px 1px; border-radius: 8px; font-size: 9px; white-space: normal; }
+  .workspace-tool-nav button > span { font-size: 14px; }
+  .workspace-tool-panel { max-height: min(61dvh, 600px); }
+  .workspace-tools-trigger { width: auto; min-width: 108px; min-height: 40px; justify-content: center; overflow: visible; padding: 0 9px; font-size: 10px; }
+  .workspace-tools-trigger svg:last-child { display: inline-block; }
+  .editor-actions { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  .editor-actions .export-menu { width: auto; }
+  .editor-actions .export-menu .secondary-button { width: auto; min-height: 40px; padding: 0 9px; font-size: 10px; }
+}
+
+.project-type-help { margin: 5px 0 10px; color: #625f57; font-size: 11px; line-height: 1.45; font-weight: 400; }
+
+/* Importación de trabajo real desde canvas y documentos al tablero. */
+.board-source-import { margin: 0 0 14px; border: 1px solid #d9e5dc; border-radius: 11px; background: #f7fbf7; }
+.board-source-import > summary { min-height: 44px; padding: 12px 14px; color: #315b40; font-size: 13px; font-weight: 750; cursor: pointer; }
+.board-source-import[open] > summary { border-bottom: 1px solid #d9e5dc; }
+.board-source-import-body { display: grid; gap: 12px; padding: 13px; }
+.board-source-import-body > p { margin: 0; color: #5f625b; font-size: 11px; line-height: 1.5; }
+.board-source-import-body code { padding: 1px 4px; border-radius: 4px; color: #3c5140; background: #edf3ed; font: 0.95em ui-monospace, SFMono-Regular, Menlo, monospace; }
+.board-import-empty { padding: 10px; border-radius: 8px; background: #fffefa; }
+.board-import-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.board-import-controls label { display: grid; gap: 5px; color: #565b53; font-size: 11px; font-weight: 700; }
+.board-import-controls select { width: 100%; min-width: 0; min-height: 42px; padding: 7px 10px; border: 1px solid #d8ddd5; border-radius: 8px; color: #393832; background: #fffefa; font: 500 12px 'DM Sans', sans-serif; }
+.board-import-list { display: grid; max-height: 340px; overflow: auto; border: 1px solid #e2e5df; border-radius: 9px; background: #fffefa; }
+.board-import-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 9px; padding: 10px; border-bottom: 1px solid #efeee9; cursor: pointer; }
+.board-import-item:last-child { border-bottom: 0; }
+.board-import-item > input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: #357b5a; }
+.board-import-item > span { display: grid; min-width: 0; gap: 3px; }
+.board-import-item strong { overflow-wrap: anywhere; color: #373832; font-size: 12px; }
+.board-import-item small { overflow-wrap: anywhere; color: #73776e; font-size: 10px; line-height: 1.45; }
+.board-import-item small.board-import-detail { color: #555951; }
+.board-import-item em { color: #67826d; font-size: 10px; font-style: normal; font-weight: 700; }
+.board-import-item.is-imported { background: #f6f8f4; cursor: default; }
+.board-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-import-actions button { min-height: 40px; }
+.board-import-actions > span { margin-right: auto; color: #5f625b; font-size: 11px; }
+.board-import-warning { padding: 8px 10px; border-radius: 7px; color: #8b4a37 !important; background: #fff0e9; }
+.board-card-source { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid #f0eee8; }
+.board-card-source > span { overflow-wrap: anywhere; color: #68776b; font-size: 10px; line-height: 1.4; }
+.board-card-source button { align-self: flex-start; min-height: 34px; padding: 5px 8px; border: 1px solid #dbe5dc; border-radius: 7px; color: #315b40; background: #f7fbf7; font-size: 10px; font-weight: 700; }
+.board-card-source small { color: #8b4a37; font-size: 10px; }
+@media (max-width: 760px) {
+  .board-source-import > summary { min-height: 46px; padding: 13px; font-size: 12px; }
+  .board-import-controls { grid-template-columns: 1fr; }
+  .board-import-controls select { min-height: 46px; font-size: 16px; }
+  .board-import-item { grid-template-columns: 26px minmax(0, 1fr); padding: 10px 9px; }
+  .board-import-item > input { width: 20px; height: 20px; }
+  .board-import-item em { grid-column: 2; }
+  .board-import-actions button, .board-card-source button { min-height: 44px; }
+  .board-import-actions > span { flex: 1 1 100%; }
+  .board-import-actions button { flex: 1 1 145px; }
+}
