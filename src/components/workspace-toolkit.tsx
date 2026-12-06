@@ -44,10 +44,47 @@ export function WorkspaceToolDock({
 }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
+  const toolButtonRefs = useRef<Partial<Record<WorkspaceToolId, HTMLButtonElement | null>>>({});
+  const panelCloseRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const toolGroups: { label: string; tools: WorkspaceToolId[] }[] = [
     { label: 'Edición', tools: ['content', 'design', 'blocks'] },
     { label: 'Organización', tools: ['ai', 'pages', 'history'] },
   ];
+  const closeToolPanel = (tool: WorkspaceToolId | null = activeTool) => {
+    if (!tool) return;
+    onSelect(null);
+    const target = returnFocusRef.current ?? toolButtonRefs.current[tool] ?? paletteTriggerRef.current;
+    requestAnimationFrame(() => target?.focus({ preventScroll: true }));
+    returnFocusRef.current = null;
+  };
+  const selectTool = (tool: WorkspaceToolId) => {
+    if (activeTool === tool) {
+      returnFocusRef.current = toolButtonRefs.current[tool] ?? returnFocusRef.current;
+      closeToolPanel(tool);
+      return;
+    }
+    const focused = document.activeElement;
+    returnFocusRef.current = focused instanceof HTMLElement && focused !== document.body
+      ? focused.closest('#workspace-command-dialog') ? paletteTriggerRef.current : focused
+      : toolButtonRefs.current[tool] ?? paletteTriggerRef.current;
+    onSelect(tool);
+  };
+  useEffect(() => {
+    if (!activeTool) return;
+    const frame = requestAnimationFrame(() => panelCloseRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [activeTool]);
+  useEffect(() => {
+    if (!activeTool || paletteOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeToolPanel(activeTool);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeTool, paletteOpen]);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -72,20 +109,22 @@ export function WorkspaceToolDock({
     onSelect(id);
   };
   return <div className="workspace-tool-dock">
-    {activeTool && <WorkspaceToolPanel tool={activeTool} project={project} onChange={onChange} onToast={onToast} history={history} />}
+    {activeTool && <WorkspaceToolPanel tool={activeTool} project={project} onChange={onChange} onToast={onToast} history={history} onClose={() => closeToolPanel(activeTool)} closeButtonRef={panelCloseRef} />}
     {paletteOpen && <WorkspaceCommandPalette canUndo={history.canUndo} canRedo={history.canRedo} onRun={runCommand} onClose={() => setPaletteOpen(false)} triggerRef={paletteTriggerRef} />}
-    <nav className="workspace-tool-nav" aria-label="Herramientas disponibles en todos los editores">{toolGroups.map((group) => <div className="workspace-tool-group" role="group" aria-label={group.label} key={group.label}>{group.tools.map((tool) => <button type="button" key={tool} title={toolDescriptions[tool]} aria-label={`${toolLabels[tool]}: ${toolDescriptions[tool]}`} className={activeTool === tool ? 'is-active' : ''} aria-pressed={activeTool === tool} onClick={() => onSelect(activeTool === tool ? null : tool)}><span aria-hidden="true">{toolSymbols[tool]}</span>{toolLabels[tool]}</button>)}</div>)}<button type="button" ref={paletteTriggerRef} className="workspace-command-trigger" aria-haspopup="dialog" aria-expanded={paletteOpen} aria-controls="workspace-command-dialog" aria-keyshortcuts="Control+K Meta+K" title="Buscar chat, herramientas y acciones (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}><span aria-hidden="true">⌕</span>Buscar<kbd>⌘K</kbd></button></nav>
+    <nav className="workspace-tool-nav" aria-label="Herramientas disponibles en todos los editores">{toolGroups.map((group) => <div className="workspace-tool-group" role="group" aria-label={group.label} key={group.label}>{group.tools.map((tool) => <button type="button" key={tool} ref={(element) => { toolButtonRefs.current[tool] = element; }} id={`workspace-tool-trigger-${tool}`} title={toolDescriptions[tool]} aria-label={`${toolLabels[tool]}: ${toolDescriptions[tool]}`} aria-controls={activeTool === tool ? 'workspace-tool-panel' : undefined} aria-expanded={activeTool === tool} className={activeTool === tool ? 'is-active' : ''} aria-pressed={activeTool === tool} onClick={() => selectTool(tool)}><span aria-hidden="true">{toolSymbols[tool]}</span>{toolLabels[tool]}</button>)}</div>)}<button type="button" ref={paletteTriggerRef} className="workspace-command-trigger" aria-haspopup="dialog" aria-expanded={paletteOpen} aria-controls="workspace-command-dialog" aria-keyshortcuts="Control+K Meta+K" title="Buscar chat, herramientas y acciones (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}><span aria-hidden="true">⌕</span>Buscar<kbd>⌘K</kbd></button></nav>
   </div>;
 }
 
 export function WorkspaceToolPanel({
-  tool, project, onChange, onToast, history,
+  tool, project, onChange, onToast, history, onClose, closeButtonRef,
 }: {
   tool: WorkspaceToolId;
   project: Project;
   onChange: (project: Project) => void;
   onToast: (message: string) => void;
   history: WorkspaceHistoryControls;
+  onClose: () => void;
+  closeButtonRef: { current: HTMLButtonElement | null };
 }) {
   const [pageId, setPageId] = useState('');
   const [aiMode, setAiMode] = useState<LocalAnalysisMode>('rules');
@@ -197,8 +236,8 @@ export function WorkspaceToolPanel({
     onToast(result.message);
   };
 
-  return <section className="workspace-tool-panel" aria-label={`Herramienta ${toolLabels[tool]}`}>
-    <div className="workspace-tool-panel-head"><div><span className="section-kicker">Herramienta transversal</span><h2>{toolLabels[tool]}</h2></div><span className="workspace-tool-saved">Se guarda en este dispositivo</span></div>
+  return <section id="workspace-tool-panel" className="workspace-tool-panel" role="region" aria-labelledby="workspace-tool-panel-title">
+    <div className="workspace-tool-panel-head"><div><span className="section-kicker">Herramienta transversal</span><h2 id="workspace-tool-panel-title">{toolLabels[tool]}</h2></div><div className="workspace-tool-panel-head-actions"><span className="workspace-tool-saved">Se guarda en este dispositivo</span><button type="button" ref={closeButtonRef} className="icon-button workspace-tool-panel-close" aria-label={`Cerrar herramienta ${toolLabels[tool]}`} title="Cerrar herramienta (Esc)" onClick={onClose}>×</button></div></div>
 
     {tool === 'content' && <div className="workspace-tool-content"><label className="field-label" htmlFor="workspace-content-notes">Contenido complementario del proyecto</label><p className="workspace-tool-help">Notas comunes disponibles desde cualquier editor. El contenido especializado (documento, diapositivas, tablero o diagrama) permanece en su propio editor.</p><textarea id="workspace-content-notes" className="workspace-tool-textarea" value={project.data?.workspaceContent ?? ''} onChange={(event) => updateData({ workspaceContent: event.target.value })} placeholder="Escribe un brief, contexto, decisiones o material de referencia…" rows={5} /></div>}
 

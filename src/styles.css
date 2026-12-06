@@ -1221,6 +1221,9 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .workspace-tool-panel { pointer-events: auto; width: min(760px, calc(100vw - 36px)); max-height: min(68vh, 720px); overflow: auto; overscroll-behavior: contain; padding: 19px 21px 21px; border: 1px solid rgba(255,255,255,.78); border-radius: 16px; color: #34332f; background: rgba(255,254,250,.98); box-shadow: var(--workspace-panel-shadow); backdrop-filter: blur(18px); }
 .workspace-tool-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .workspace-tool-panel-head h2 { margin: 4px 0 0; color: #292823; font: 800 20px Manrope, sans-serif; letter-spacing: -.5px; }
+.workspace-tool-panel-head-actions { display: flex; align-items: center; gap: 8px; }
+.workspace-tool-panel-close { width: 44px; height: 44px; flex: 0 0 44px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 21px; }
+.workspace-tool-panel-close:hover { border-color: #d2cfc6; background: #f5f3ee; }
 .workspace-tool-saved { color: #7b9b8d; font: 500 9px 'DM Mono', monospace; }
 .workspace-tool-help { margin: 0 0 12px; color: #77756d; font-size: 11px; line-height: 1.55; }
 .workspace-tool-content, .workspace-ai-tools, .workspace-pages-tools, .workspace-history-tools { padding-top: 14px; }

@@ -99,6 +99,7 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 - [x] Editar relaciones desde el lienzo: seleccionar una línea, reconectar extremos por arrastre o selectores, y cambiar flechas/etiqueta; conserva ID, puertos y metadatos. La curva se recalcula automáticamente desde los extremos, sin persistir una ruta manual.
 - [x] Añadir alineación y distribución reversible para selecciones múltiples: selección por modificadores o modo táctil, alinear centros X/Y y distribuir horizontal/vertical; una sola acción de deshacer y conectores reruteados automáticamente con extremos anclados.
 - [x] La rejilla sigue el zoom; el snap se ajusta al tamaño real de sus puntos, muestra su estado en la barra, puede desactivarse y Alt/Option permite movimiento libre temporal.
+- [x] El dock transversal permite cerrar sus paneles con un botón táctil de 44 px o Escape, anuncia herramienta activa/cerrada a tecnologías de asistencia y devuelve el foco al disparador; el comportamiento es común a todos los editores.
 - [ ] Hacer prueba real con TalkBack/VoiceOver y comprobar acciones esenciales del canvas con interacción táctil, no solo lector automático.
 
 ## Chat general y control de conversaciones
