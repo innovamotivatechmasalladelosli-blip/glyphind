@@ -102,36 +102,39 @@ export async function loadWorkspace(): Promise<{ projects: Project[]; recoveredF
 
 export async function persistWorkspace(projects: Project[], conversations?: ChatConversation[]): Promise<'indexeddb' | 'localStorage'> {
   const normalized = migrateProjects(projects);
-  let savedConversations = conversations;
-  if (!savedConversations) {
-    try { savedConversations = await conversationRepository.list(); } catch { savedConversations = []; }
-  }
-  try {
-    window.localStorage.setItem(LEGACY_KEY, JSON.stringify(normalized));
-  } catch {
-    // IndexedDB puede seguir teniendo espacio aunque localStorage esté lleno.
-  }
   let db: IDBDatabase | undefined;
   try {
     db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const savedAt = Date.now();
-      const snapshot: StoredSnapshot = {
-        id: `snapshot-${savedAt}-${Math.random().toString(36).slice(2, 7)}`,
-        savedAt,
-        projects: normalized,
-        conversations: savedConversations,
-      };
       const transaction = db!.transaction(['workspace', 'snapshots'], 'readwrite');
-      transaction.objectStore('snapshots').put(snapshot);
+      const snapshots = transaction.objectStore('snapshots');
+      const snapshotRequest = snapshots.getAll();
       transaction.objectStore('workspace').put({ key: ACTIVE_KEY, savedAt, projects: normalized } satisfies StoredWorkspace);
+      snapshotRequest.onsuccess = () => {
+        const latest = (recoverableSnapshots<Project>(snapshotRequest.result as StoredSnapshot[]) as unknown as StoredSnapshot[])[0];
+        snapshots.put({
+          id: `snapshot-${savedAt}-${Math.random().toString(36).slice(2, 7)}`,
+          savedAt,
+          projects: normalized,
+          conversations: conversations ?? latest?.conversations ?? [],
+        } satisfies StoredSnapshot);
+      };
+      snapshotRequest.onerror = () => reject(snapshotRequest.error ?? new Error('No se pudieron leer los snapshots'));
       transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo escribir el snapshot'));
       transaction.oncomplete = () => resolve();
     });
     await trimSnapshots(db);
     return 'indexeddb';
-  } catch {
-    return 'localStorage';
+  } catch (indexedDbError) {
+    try {
+      window.localStorage.setItem(LEGACY_KEY, JSON.stringify(normalized));
+      return 'localStorage';
+    } catch {
+      throw new Error(indexedDbError instanceof Error
+        ? `No se pudo guardar el workspace en IndexedDB ni en el almacenamiento local: ${indexedDbError.message}`
+        : 'No se pudo guardar el workspace en IndexedDB ni en el almacenamiento local.');
+    }
   } finally {
     db?.close();
   }

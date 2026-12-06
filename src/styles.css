@@ -1212,7 +1212,9 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .workspace-editor-root button:focus-visible, .workspace-editor-root input:focus-visible, .workspace-editor-root textarea:focus-visible, .workspace-editor-root select:focus-visible { outline-color: color-mix(in srgb, var(--accent) 34%, transparent); }
 .workspace-tool-dock { position: fixed; z-index: 1000; left: 50%; bottom: 14px; width: min(860px, calc(100vw - 36px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 9px; pointer-events: none; }
 .workspace-tool-nav { pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; padding: 6px; border: 1px solid rgba(255,255,255,.75); border-radius: 15px; background: rgba(255,254,250,.96); box-shadow: 0 8px 35px rgba(34,32,25,.16); backdrop-filter: blur(14px); }
-.workspace-tool-group { display: flex; align-items: center; gap: 3px; }
+.workspace-tool-group { display: flex; align-items: center; flex-direction: column; gap: 2px; }
+.workspace-tool-group-label { padding: 0 6px; color: #9a978e; font: 500 8px 'DM Mono', monospace; letter-spacing: .09em; text-transform: uppercase; }
+.workspace-tool-group-buttons { display: flex; align-items: center; gap: 3px; }
 .workspace-tool-group + .workspace-tool-group { margin-left: 3px; padding-left: 7px; border-left: 1px solid #e8e5de; }
 .workspace-tool-nav button { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; border-radius: 10px; color: #77756e; background: transparent; white-space: nowrap; font-size: 11px; font-weight: 600; transition: color .16s ease, background .16s ease, transform .16s ease; }
 .workspace-tool-nav button:hover { color: var(--ink); background: #f4f2ed; transform: translateY(-1px); }
@@ -1225,6 +1227,17 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .workspace-tool-panel-close { width: 44px; height: 44px; flex: 0 0 44px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 21px; }
 .workspace-tool-panel-close:hover { border-color: #d2cfc6; background: #f5f3ee; }
 .workspace-tool-saved { color: #7b9b8d; font: 500 9px 'DM Mono', monospace; }
+.workspace-save-indicator { min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: #65816b; font-size: 9px; line-height: 1.3; white-space: nowrap; }
+.workspace-save-indicator > i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #62a278; box-shadow: 0 0 0 3px rgba(98,162,120,.12); }
+.workspace-save-indicator.is-pending, .workspace-save-indicator.is-saving { color: #8b6a30; }
+.workspace-save-indicator.is-pending > i, .workspace-save-indicator.is-saving > i { background: #c49339; box-shadow: 0 0 0 3px rgba(196,147,57,.13); }
+.workspace-save-indicator.is-saving > i { animation: workspace-save-pulse 1s ease-in-out infinite alternate; }
+.workspace-save-indicator.is-error { color: #984b3d; }
+.workspace-save-indicator.is-error > i { background: #bd5d4a; box-shadow: 0 0 0 3px rgba(189,93,74,.12); }
+.workspace-save-indicator button { min-height: 28px; padding: 3px 7px; border: 1px solid #edcfc5; border-radius: 6px; color: #984b3d; background: #fff8f4; font-size: 9px; font-weight: 650; }
+.workspace-save-indicator button:hover { background: #fff0e9; }
+.workspace-save-indicator.is-compact { font-size: 8px; }
+@keyframes workspace-save-pulse { to { opacity: .45; } }
 .workspace-tool-help { margin: 0 0 12px; color: #77756d; font-size: 11px; line-height: 1.55; }
 .workspace-tool-content, .workspace-ai-tools, .workspace-pages-tools, .workspace-history-tools { padding-top: 14px; }
 .workspace-tool-textarea, .workspace-page-editor textarea { width: 100%; min-height: 112px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 10px; color: #393832; background: #fff; font-size: 12px; line-height: 1.6; resize: vertical; }
@@ -1262,6 +1275,9 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .workspace-history-list time { display: block; margin-top: 4px; color: #98968e; font: 400 9px 'DM Mono', monospace; }
 .workspace-history-list .history-diff { margin-top: 8px; }
 .workspace-command-trigger { border-left: 1px solid var(--line) !important; margin-left: 2px; }
+.workspace-chat-trigger { border: 1px solid #d9e8dc !important; color: #426d55 !important; background: #f0f7f0 !important; }
+.workspace-chat-trigger:hover { color: #315b40 !important; background: #e5f1e6 !important; }
+.workspace-chat-trigger > span { color: #528b72; }
 .workspace-command-trigger kbd { padding: 3px 5px; border: 1px solid #e7e4dc; border-radius: 5px; color: #858278; background: #fff; font: 500 9px 'DM Mono', monospace; }
 .workspace-command-dialog { width: min(620px, calc(100vw - 28px)); max-width: none; max-height: min(78dvh, 720px); margin: 8vh auto 0; padding: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.85); border-radius: 17px; color: #34332f; background: #fffefa; box-shadow: 0 24px 80px rgba(24, 25, 21, .28); font: inherit; }
 .workspace-command-dialog::backdrop { background: rgba(27, 28, 25, .48); backdrop-filter: blur(4px); }

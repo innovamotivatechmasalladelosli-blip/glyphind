@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { DiagramNode, GlyphindGroup, GlyphindPage, MatrixData, Project } from '../domain/model';
 import { addMatrixColumn, addVennItem, createCycleEdges, ensureVennGroups, readCycleData, readMatrixData, removeMatrixColumn, reorderCycleNode, renameMatrixColumn, setMatrixCell, setVennMembership } from '../domain/semantics';
+import { WorkspaceSaveIndicator } from './workspace-save-status';
 
 type Props = {
   project: Project;
@@ -41,7 +42,7 @@ function removeNode(project: Project, nodeId: string): Project {
 
 function SemanticFrame({ project, onBack, exportMenu, children }: Props & { children: ReactNode }) {
   const label = project.type === 'matrix' ? 'Matriz comparativa' : project.type === 'cycle' ? 'Ciclo' : 'Conjuntos';
-  return <div className="editor-shell"><header className="editor-topbar"><button className="back-link" onClick={onBack}><span aria-hidden="true">←</span> Volver a proyectos</button><div className="editor-breadcrumb"><span>/</span><span>{project.name}</span><span className="editor-type-pill">{label}</span></div><div className="editor-actions"><span className="saved-label"><span className="canvas-live-dot" /> Guardado local</span>{exportMenu}</div></header><main className="specialized-main semantic-editor-main">{children}</main></div>;
+  return <div className="editor-shell"><header className="editor-topbar"><button className="back-link" onClick={onBack}><span aria-hidden="true">←</span> Volver a proyectos</button><div className="editor-breadcrumb"><span>/</span><span>{project.name}</span><span className="editor-type-pill">{label}</span></div><div className="editor-actions"><WorkspaceSaveIndicator />{exportMenu}</div></header><main className="specialized-main semantic-editor-main">{children}</main></div>;
 }
 
 export function SemanticDiagramEditor(props: Props) {
