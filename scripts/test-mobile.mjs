@@ -48,6 +48,12 @@ try {
     const cloud = dialog.getByText('Nube opcional');
     await cloud.scrollIntoViewIfNeeded();
     assert.ok(await cloud.isVisible(), `${size.name}: aviso de privacidad inaccesible`);
+    const privacyDetails = dialog.locator('.chat-privacy-details');
+    assert.equal(await privacyDetails.evaluate((element) => element.open), false, `${size.name}: la explicación larga debe iniciar plegada`);
+    await privacyDetails.locator('summary').click();
+    assert.ok(await privacyDetails.getByText(/los pesos se reutilizan desde la caché/i).isVisible(), `${size.name}: el detalle local debe seguir disponible`);
+    await privacyDetails.locator('summary').click();
+    assert.match(await dialog.locator('.chat-cloud-note').innerText(), /exactamente qué contenido se enviará y aprobarás cada envío/i, `${size.name}: debe conservarse la aprobación explícita con vista previa exacta`);
     const draft = `Borrador local ${size.name}`;
     await prompt.fill(draft);
     await dialog.getByText('Guardado en este dispositivo', { exact: false }).first().waitFor({ timeout: 10000 });
@@ -79,6 +85,7 @@ try {
     assert.ok(await page.locator('.workspace-tools-trigger').innerText().then((text) => text.includes('Herramientas')), `${width}px: la acción Herramientas debe tener una etiqueta visible`);
     const nav = page.locator('.workspace-tool-nav');
     const navSize = await nav.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth }));
+    assert.equal(await nav.locator('button').count(), 8, `${width}px: deben seguir disponibles las seis herramientas, Chat general y Buscar`);
     assert.ok(navSize.width >= navSize.scrollWidth, `${width}px: la barra de herramientas no debe ocultar opciones tras un deslizamiento horizontal`);
     for (const button of await page.locator('.workspace-tool-nav button').all()) {
       const box = await button.boundingBox();
