@@ -1,0 +1,145 @@
+import { createLocalId } from './ids';
+
+export type ConversationScope = {
+  mode: 'all-projects' | 'selected-projects' | 'general';
+  projectIds: string[];
+};
+
+export type ConversationCitation = {
+  projectId: string;
+  label: string;
+  sourceId?: string;
+  nodeId?: string;
+  excerpt?: string;
+};
+
+export type ConversationMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  status?: 'complete' | 'generating' | 'error';
+  citations?: ConversationCitation[];
+};
+
+export type ChatConversation = {
+  schemaVersion: 1;
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  scope: ConversationScope;
+  messages: ConversationMessage[];
+};
+
+const MAX_MESSAGES = 5_000;
+const MAX_PROJECT_IDS = 2_000;
+const MAX_CITATIONS_PER_MESSAGE = 200;
+const MAX_TEXT_LENGTH = 250_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function uniqueStrings(value: unknown, maxItems: number): string[] | null {
+  if (!Array.isArray(value) || value.length > maxItems) return null;
+  const values: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !item.trim() || item.length > 200) return null;
+    if (!values.includes(item)) values.push(item);
+  }
+  return values;
+}
+
+function normalizeCitation(value: unknown): ConversationCitation | null {
+  if (!isRecord(value) || typeof value.projectId !== 'string' || !value.projectId.trim() || typeof value.label !== 'string' || !value.label.trim()) return null;
+  if (value.projectId.length > 200 || value.label.length > 500) return null;
+  const citation: ConversationCitation = { projectId: value.projectId, label: value.label };
+  for (const key of ['sourceId', 'nodeId', 'excerpt'] as const) {
+    const item = value[key];
+    if (item === undefined) continue;
+    if (typeof item !== 'string' || item.length > (key === 'excerpt' ? MAX_TEXT_LENGTH : 200)) return null;
+    citation[key] = item;
+  }
+  return citation;
+}
+
+function normalizeMessage(value: unknown): ConversationMessage | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || value.id.length > 200) return null;
+  if (value.role !== 'user' && value.role !== 'assistant') return null;
+  if (typeof value.content !== 'string' || value.content.length > MAX_TEXT_LENGTH || !Number.isFinite(value.createdAt)) return null;
+  if (value.status !== undefined && value.status !== 'complete' && value.status !== 'generating' && value.status !== 'error') return null;
+  let citations: ConversationCitation[] | undefined;
+  if (value.citations !== undefined) {
+    if (!Array.isArray(value.citations) || value.citations.length > MAX_CITATIONS_PER_MESSAGE) return null;
+    citations = [];
+    for (const item of value.citations) {
+      const citation = normalizeCitation(item);
+      if (!citation) return null;
+      citations.push(citation);
+    }
+  }
+  return {
+    id: value.id,
+    role: value.role,
+    content: value.content,
+    createdAt: Number(value.createdAt),
+    ...(value.status ? { status: value.status } : {}),
+    ...(citations ? { citations } : {}),
+  };
+}
+
+export function normalizeChatConversation(value: unknown): ChatConversation | null {
+  if (!isRecord(value) || value.schemaVersion !== 1) return null;
+  if (typeof value.id !== 'string' || !value.id.trim() || value.id.length > 200) return null;
+  if (typeof value.title !== 'string' || value.title.length > 500) return null;
+  if (!Number.isFinite(value.createdAt) || !Number.isFinite(value.updatedAt) || !isRecord(value.scope)) return null;
+  const mode = value.scope.mode;
+  if (mode !== 'all-projects' && mode !== 'selected-projects' && mode !== 'general') return null;
+  const projectIds = uniqueStrings(value.scope.projectIds, MAX_PROJECT_IDS);
+  if (!projectIds || !Array.isArray(value.messages) || value.messages.length > MAX_MESSAGES) return null;
+  const messages: ConversationMessage[] = [];
+  for (const item of value.messages) {
+    const message = normalizeMessage(item);
+    if (!message) return null;
+    messages.push(message);
+  }
+  return {
+    schemaVersion: 1,
+    id: value.id,
+    title: value.title,
+    createdAt: Number(value.createdAt),
+    updatedAt: Number(value.updatedAt),
+    scope: { mode, projectIds },
+    messages,
+  };
+}
+
+export function createChatConversation(now = Date.now()): ChatConversation {
+  return {
+    schemaVersion: 1,
+    id: createLocalId('conversation'),
+    title: 'Nueva conversación',
+    createdAt: now,
+    updatedAt: now,
+    scope: { mode: 'all-projects', projectIds: [] },
+    messages: [],
+  };
+}
+
+export function appendConversationMessage(
+  conversation: ChatConversation,
+  message: ConversationMessage,
+  updatedAt = Date.now(),
+): ChatConversation {
+  const normalized = normalizeChatConversation({
+    ...conversation,
+    title: conversation.messages.length === 0 && message.role === 'user'
+      ? (message.content.trim().slice(0, 80) || 'Nueva conversación')
+      : conversation.title,
+    updatedAt,
+    messages: [...conversation.messages, message],
+  });
+  if (!normalized) throw new Error('No se pudo validar la conversación antes de guardarla.');
+  return normalized;
+}

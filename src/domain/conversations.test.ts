@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { appendConversationMessage, createChatConversation, normalizeChatConversation, type ChatConversation } from './conversations';
+
+function conversationFixture(): ChatConversation {
+  return {
+    schemaVersion: 1,
+    id: 'conversation-test',
+    title: 'Nueva conversación',
+    createdAt: 100,
+    updatedAt: 100,
+    scope: { mode: 'all-projects', projectIds: [] },
+    messages: [],
+  };
+}
+
+test('crea conversaciones con alcance general a proyectos y guarda referencias citables', () => {
+  const created = createChatConversation(123);
+  assert.equal(created.createdAt, 123);
+  assert.equal(created.updatedAt, 123);
+  assert.equal(created.scope.mode, 'all-projects');
+  assert.deepEqual(created.scope.projectIds, []);
+
+  const updated = appendConversationMessage(conversationFixture(), {
+    id: 'message-1',
+    role: 'assistant',
+    content: 'La decisión aparece en el documento del proyecto.',
+    createdAt: 110,
+    citations: [{ projectId: 'project-1', sourceId: 'source-1', label: 'Documento de producto', excerpt: 'Decisión registrada' }],
+  }, 120);
+  assert.equal(updated.updatedAt, 120);
+  assert.equal(updated.messages[0].citations?.[0].sourceId, 'source-1');
+});
+
+test('el primer mensaje del usuario propone un título y no muta la conversación anterior', () => {
+  const original = conversationFixture();
+  const updated = appendConversationMessage(original, {
+    id: 'message-1', role: 'user', content: '  Compara mis proyectos de investigación  ', createdAt: 200,
+  }, 210);
+  assert.equal(updated.title, 'Compara mis proyectos de investigación');
+  assert.equal(original.messages.length, 0);
+  assert.equal(original.title, 'Nueva conversación');
+});
+
+test('normaliza IDs de proyectos repetidos y rechaza datos/versiones inválidas', () => {
+  const input = {
+    ...conversationFixture(),
+    scope: { mode: 'selected-projects', projectIds: ['p1', 'p1', 'p2'] },
+  };
+  const normalized = normalizeChatConversation(input);
+  assert.deepEqual(normalized?.scope.projectIds, ['p1', 'p2']);
+  assert.equal(normalizeChatConversation({ ...input, schemaVersion: 2 }), null);
+  assert.equal(normalizeChatConversation({ ...input, messages: [{ id: 'm1', role: 'tool', content: 'x', createdAt: 1 }] }), null);
+  assert.equal(normalizeChatConversation({ ...input, scope: { mode: 'selected-projects', projectIds: [''] } }), null);
+});
