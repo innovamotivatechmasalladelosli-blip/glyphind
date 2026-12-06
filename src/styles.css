@@ -1385,3 +1385,56 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .assistant-launcher { position: fixed; z-index: 1020; right: 19px; bottom: 88px; min-height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid rgba(255,255,255,.7); border-radius: 999px; color: #fff; background: #528b72; box-shadow: 0 6px 22px rgba(41, 88, 61, .25); font-size: 11px; font-weight: 700; }
 .assistant-launcher:hover { background: #3f755c; transform: translateY(-1px); }
 @media (max-width: 720px) { .assistant-topbar-button { min-height: 34px; padding: 0 9px; font-size: 10px; } .assistant-launcher { right: 12px; bottom: 72px; min-height: 37px; } }
+
+
+/* Organización del catálogo y acciones contextuales del lienzo */
+.favorite-filter, .sort-box {
+  min-height: 37px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: #77766f;
+  background: #fff;
+  padding: 0 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.favorite-filter { cursor: pointer; }
+.favorite-filter > span { color: #aaa8a0; font-size: 17px; line-height: 1; }
+.favorite-filter.is-active { border-color: #ead39a; color: #765d1d; background: #fffaf0; }
+.favorite-filter.is-active > span, .favorite-toggle.is-favorite { color: #b8871e; }
+.sort-box { gap: 6px; }
+.sort-box > span { color: #a09f98; }
+.sort-box select { min-width: 105px; border: 0; outline: 0; color: #62615b; background: transparent; font-size: 11px; cursor: pointer; }
+.favorite-toggle { width: 31px; height: 31px; display: inline-grid; place-items: center; border-radius: 7px; color: #aaa8a0; background: transparent; font-size: 19px; line-height: 1; }
+.favorite-toggle:hover, .favorite-toggle:focus-visible { color: #b8871e; background: #fff8e8; }
+.project-row:focus-within .favorite-toggle, .project-row:hover .favorite-toggle { opacity: 1; }
+.canvas-context-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #fffefa;
+}
+.canvas-context-tools.is-connecting { justify-content: space-between; border-color: #c8e5d8; background: #f4fbf7; }
+.canvas-context-tools > span, .canvas-context-summary { min-width: 150px; display: flex; flex: 1 1 180px; flex-direction: column; gap: 4px; }
+.canvas-context-tools > span strong, .canvas-context-summary strong { overflow: hidden; color: #34332e; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.canvas-context-tools > span small { color: #73766f; font-size: 11px; line-height: 1.4; }
+.canvas-context-tools .section-kicker { font-size: 8px; }
+.canvas-context-tools > label { display: flex; align-items: center; gap: 7px; color: #77766f; font-size: 10px; }
+.canvas-context-tools > label select { min-height: 34px; max-width: 190px; border: 1px solid var(--line); border-radius: 6px; color: #55534d; background: #fff; padding: 5px 8px; font-size: 10px; }
+.canvas-context-tools .secondary-button { min-height: 34px; padding: 7px 9px; font-size: 10px; }
+@media (max-width: 720px) {
+  .favorite-filter { flex: 0 0 auto; }
+  .sort-box { flex: 1 1 145px; }
+  .sort-box select { min-width: 0; flex: 1; }
+  .favorite-toggle { opacity: 1; }
+  .canvas-context-tools { align-items: stretch; }
+  .canvas-context-tools > label { width: 100%; justify-content: space-between; }
+  .canvas-context-tools > label select { flex: 1; max-width: none; }
+  .canvas-context-tools > .secondary-button { flex: 1 1 145px; }
+}

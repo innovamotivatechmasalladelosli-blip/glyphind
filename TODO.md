@@ -90,7 +90,8 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 ## Prioridades UX basadas en referentes
 
 - [x] Comparación de patrones de Miro, FigJam, Whimsical, Lucidchart y Excalidraw guardada en `docs/COMPARATIVA_UX_COMPETIDORES.md`, con fuentes oficiales y traducción a prioridades de Glyphind.
-- [ ] Añadir acciones contextuales «crear elemento conectado» y «conectar con existente» desde un nodo seleccionado; mostrar y permitir cambiar la dirección sugerida, con equivalentes táctiles claros.
+- [x] Añadir acciones contextuales «crear elemento conectado» y «conectar con existente» desde un nodo seleccionado; mostrar y permitir cambiar la dirección sugerida, con equivalentes táctiles claros.
+- [x] Organizar el catálogo con búsqueda transversal en el contenido de los editores, favoritos locales y orden por actualización o nombre; conserva intacto el esquema de los archivos `.glyphind`.
 - [ ] Editar relaciones desde el lienzo: seleccionar y reconectar extremos; ajustar ruta, flechas y etiqueta contextualmente, sin perder anclajes.
 - [ ] Añadir alineación/distribución reversible para selecciones múltiples; conservar o rerutear conectores de forma previsible y explicar la política antes de aplicar.
 - [ ] Incorporar rejilla/snap con estado visible y anulación temporal para movimiento libre.
