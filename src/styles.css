@@ -1391,12 +1391,17 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .chat-citations button { padding: 4px 7px; border: 1px solid #dfe8df; border-radius: 6px; color: #50745a; background: #f5faf5; font-size: 9px; text-align: left; }
 .chat-citations button:hover { border-color: #9ebfa5; background: #eaf4eb; }
 .chat-inline-error { flex: 0 0 auto; margin-bottom: 7px; padding: 7px 9px; border-radius: 8px; color: #984b3d; background: #fff0e9; font-size: 9px; }
+.chat-save-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.chat-save-error .secondary-button { min-height: 30px; flex: 0 0 auto; padding: 5px 9px; font-size: 9px; }
 .chat-compose { flex: 0 0 auto; padding: 8px 9px 7px; border: 1px solid #e5e2d9; border-radius: 11px; background: #fff; }
 .chat-compose textarea { width: 100%; min-height: 49px; max-height: 150px; display: block; padding: 5px 2px; border: 0; outline: 0; color: #3d3c36; background: transparent; font: inherit; font-size: 11px; line-height: 1.5; resize: vertical; }
 .chat-compose textarea::placeholder { color: #aaa79f; }
 .chat-compose textarea:focus-visible { outline: 0; }
 .chat-compose-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid #f0eee8; }
 .chat-compose-footer > span { overflow: hidden; color: #97948b; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-compose-footer .chat-save-status.is-pending, .chat-compose-footer .chat-save-status.is-saving { color: #8b6a30; }
+.chat-compose-footer .chat-save-status.is-saved { color: #52765c; }
+.chat-compose-footer .chat-save-status.is-error { color: #984b3d; }
 .chat-compose-footer .primary-button { min-height: 31px; display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 0 11px; font-size: 10px; }
 .chat-cloud-note { flex: 0 0 auto; margin: 7px 2px 0; color: #918e85; font-size: 9px; line-height: 1.4; }
 .chat-cloud-note span { margin-right: 5px; color: #77746c; font-weight: 700; }

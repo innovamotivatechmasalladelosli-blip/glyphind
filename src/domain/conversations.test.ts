@@ -44,6 +44,18 @@ test('el primer mensaje del usuario propone un título y no muta la conversació
   assert.equal(original.title, 'Nueva conversación');
 });
 
+test('cada mutación avanza updatedAt aunque Date.now devuelva el mismo milisegundo', () => {
+  const original = { ...conversationFixture(), updatedAt: 500 };
+  const first = appendConversationMessage(original, {
+    id: 'message-1', role: 'user', content: 'Primera versión', createdAt: 500,
+  }, 500);
+  assert.equal(first.updatedAt, 501);
+  const second = appendConversationMessage(first, {
+    id: 'message-2', role: 'assistant', content: 'Respuesta', createdAt: 500,
+  }, 500);
+  assert.equal(second.updatedAt, 502);
+});
+
 test('un borrador vacío no es persistible hasta que contiene un mensaje', () => {
   const draft = conversationFixture();
   assert.equal(hasConversationMessages(draft), false);

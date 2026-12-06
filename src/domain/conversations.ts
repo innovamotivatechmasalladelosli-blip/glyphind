@@ -184,6 +184,10 @@ export function hasConversationContent(conversation: ChatConversation): boolean 
     || conversation.scope.projectIds.length > 0;
 }
 
+export function nextConversationUpdatedAt(conversation: ChatConversation, now = Date.now()): number {
+  return Math.max(now, conversation.updatedAt + 1);
+}
+
 export function appendConversationMessage(
   conversation: ChatConversation,
   message: ConversationMessage,
@@ -195,7 +199,7 @@ export function appendConversationMessage(
     title: conversation.messages.length === 0 && message.role === 'user'
       ? (message.content.trim().slice(0, 80) || 'Nueva conversación')
       : conversation.title,
-    updatedAt,
+    updatedAt: nextConversationUpdatedAt(conversation, updatedAt),
     messages: [...conversation.messages, message],
   });
   if (!normalized) throw new Error('No se pudo validar la conversación antes de guardarla.');

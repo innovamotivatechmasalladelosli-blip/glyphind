@@ -4,17 +4,18 @@ import { buildWorkspaceCommands, filterWorkspaceCommands, type WorkspaceCommandI
 type WorkspaceCommandPaletteProps = {
   canUndo: boolean;
   canRedo: boolean;
+  projectType?: string;
   onRun: (id: WorkspaceCommandId) => void;
   onClose: () => void;
   triggerRef: { current: HTMLButtonElement | null };
 };
 
-export function WorkspaceCommandPalette({ canUndo, canRedo, onRun, onClose, triggerRef }: WorkspaceCommandPaletteProps) {
+export function WorkspaceCommandPalette({ canUndo, canRedo, projectType, onRun, onClose, triggerRef }: WorkspaceCommandPaletteProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const commands = useMemo(() => buildWorkspaceCommands(canUndo, canRedo), [canUndo, canRedo]);
+  const commands = useMemo(() => buildWorkspaceCommands(canUndo, canRedo, projectType), [canUndo, canRedo, projectType]);
   const matches = useMemo(() => filterWorkspaceCommands(commands, query), [commands, query]);
   const activeCommand = matches[activeIndex];
 

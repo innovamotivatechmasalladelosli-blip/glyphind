@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { appendConversationMessage, createChatConversation, hasConversationContent, type ChatConversation, type CitationCheck, type ConversationMessage, type ConversationScope } from '../domain/conversations';
+import { appendConversationMessage, createChatConversation, hasConversationContent, nextConversationUpdatedAt, type ChatConversation, type CitationCheck, type ConversationMessage, type ConversationScope } from '../domain/conversations';
 import { createLocalId } from '../domain/ids';
 import type { Project } from '../domain/model';
 import { retrieveProjectContextSemantically } from '../ai/project-context';
 import { citationChecksUnavailable, reviewAnswerCitations } from '../ai/citation-review';
 import type { ContextEmbeddingProgress } from '../ai/context-embeddings';
 import { prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
-import { ConversationAutosaver } from '../storage/conversation-autosave';
+import { ConversationAutosaver, type ConversationSaveStatus } from '../storage/conversation-autosave';
 import { conversationRepository } from '../storage/conversations';
 import { persistWorkspaceRecoverySnapshot } from '../storage/workspace';
 
@@ -16,7 +16,7 @@ type Props = {
   onOpenProject: (projectId: string) => void;
 };
 
-type SaveState = 'loading' | 'draft' | 'saving' | 'saved' | 'error';
+type SaveState = 'loading' | 'clean' | ConversationSaveStatus;
 
 type ModelState = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -45,7 +45,7 @@ const contextProgressLabel = (progress: ContextEmbeddingProgress) => {
 };
 
 function updateMessage(conversation: ChatConversation, messageId: string, update: (message: ConversationMessage) => ConversationMessage): ChatConversation {
-  return { ...conversation, updatedAt: Date.now(), messages: conversation.messages.map((message) => message.id === messageId ? update(message) : message) };
+  return { ...conversation, updatedAt: nextConversationUpdatedAt(conversation), messages: conversation.messages.map((message) => message.id === messageId ? update(message) : message) };
 }
 
 function normalizeConversationSearch(value: string): string {
@@ -69,7 +69,10 @@ function conversationSearchText(conversation: ChatConversation, projects: Projec
 export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [current, setCurrent] = useState<ChatConversation | null>(null);
-  const [saveState, setSaveState] = useState<SaveState>('loading');
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [saveStates, setSaveStates] = useState<Record<string, ConversationSaveStatus>>({});
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const [deletingConversationIds, setDeletingConversationIds] = useState<string[]>([]);
   const [modelState, setModelState] = useState<ModelState>('idle');
   const [modelProgress, setModelProgress] = useState('');
   const [modelError, setModelError] = useState('');
@@ -79,6 +82,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
+  const persistedUpdatedAtRef = useRef(new Map<string, number>());
   const dialogRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -90,12 +94,20 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
       await conversationRepository.save(conversation);
       const savedConversations = await conversationRepository.list();
       await persistWorkspaceRecoverySnapshot(projectsRef.current, savedConversations);
-      setSaveState('saved');
+      persistedUpdatedAtRef.current.set(conversation.id, conversation.updatedAt);
     },
     500,
-    (saveError) => {
-      setSaveState('error');
-      setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar esta conversación.');
+    (saveError, conversationId) => {
+      setSaveErrors((items) => ({ ...items, [conversationId]: saveError instanceof Error ? saveError.message : 'No se pudo guardar esta conversación.' }));
+    },
+    (conversationId, status) => {
+      setSaveStates((items) => ({ ...items, [conversationId]: status }));
+      if (status !== 'error') setSaveErrors((items) => {
+        if (!(conversationId in items)) return items;
+        const next = { ...items };
+        delete next[conversationId];
+        return next;
+      });
     },
   ), []);
 
@@ -105,12 +117,14 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
       if (!mounted) return;
       setConversations(items);
       setCurrent(items[0] ?? createChatConversation());
-      setSaveState('saved');
+      items.forEach((conversation) => persistedUpdatedAtRef.current.set(conversation.id, conversation.updatedAt));
+      setSaveStates(Object.fromEntries(items.map((conversation) => [conversation.id, 'saved' as const])));
+      setHistoryLoading(false);
     }).catch(() => {
       if (!mounted) return;
       const fresh = createChatConversation();
       setCurrent(fresh);
-      setSaveState('error');
+      setHistoryLoading(false);
       setError('No se pudo leer el historial local. Aún puedes iniciar una conversación nueva.');
     });
     return () => {
@@ -121,12 +135,12 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
   useEffect(() => {
     if (!current) return;
-    if (!hasConversationContent(current)) {
+    const alreadyPersistedAt = persistedUpdatedAtRef.current.get(current.id);
+    if (!hasConversationContent(current) && alreadyPersistedAt === undefined) {
       autosaver.cancel(current.id);
-      setSaveState('draft');
       return;
     }
-    setSaveState('saving');
+    if (alreadyPersistedAt === current.updatedAt) return;
     autosaver.schedule(current);
     setConversations((items) => {
       const next = [current, ...items.filter((item) => item.id !== current.id)];
@@ -162,7 +176,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   };
 
   const updateScope = (scope: ConversationScope) => {
-    setCurrent((value) => value ? { ...value, scope, updatedAt: Date.now() } : value);
+    setCurrent((value) => value ? { ...value, scope, updatedAt: nextConversationUpdatedAt(value) } : value);
   };
 
   const prepareModel = async () => {
@@ -253,21 +267,27 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   };
 
   const removeConversation = async (conversation: ChatConversation) => {
-    if (busy || !window.confirm(`¿Eliminar la conversación «${conversation.title}» de este dispositivo?`)) return;
-    autosaver.cancel(conversation.id);
+    if (busy || deletingConversationIds.includes(conversation.id) || !window.confirm(`¿Eliminar la conversación «${conversation.title}» de este dispositivo?`)) return;
+    setDeletingConversationIds((items) => [...items, conversation.id]);
     try {
+      await autosaver.cancelAndWait(conversation.id);
       await conversationRepository.delete(conversation.id);
       const remaining = await conversationRepository.list();
       await persistWorkspaceRecoverySnapshot(projectsRef.current, remaining);
+      persistedUpdatedAtRef.current.delete(conversation.id);
+      setSaveStates((items) => { const next = { ...items }; delete next[conversation.id]; return next; });
+      setSaveErrors((items) => { const next = { ...items }; delete next[conversation.id]; return next; });
       setConversations(remaining);
       setCurrent((selected) => selected?.id === conversation.id ? (remaining[0] ?? createChatConversation()) : selected);
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar la conversación.');
+    } finally {
+      setDeletingConversationIds((items) => items.filter((id) => id !== conversation.id));
     }
   };
 
   const closeAssistant = async () => {
-    if (busy) return;
+    if (busy || deletingConversationIds.length > 0) return;
     try { await autosaver.flush(); } catch { /* El error de guardado ya es visible en el panel. */ }
     onClose();
   };
@@ -309,13 +329,26 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     return searchTerms.every((term) => searchable.includes(term));
   }), [conversations, conversationSearch, projects]);
   const scopeLabel = current?.scope.mode === 'all-projects' ? `Todos los proyectos (${projects.length})` : current?.scope.mode === 'selected-projects' ? `${current.scope.projectIds.length} proyectos seleccionados` : 'Chat general';
+  const currentSaveState: SaveState = !current || historyLoading
+    ? 'loading'
+    : !hasConversationContent(current) && !persistedUpdatedAtRef.current.has(current.id)
+      ? 'clean'
+      : saveStates[current.id] ?? 'pending';
+  const currentSaveLabel = currentSaveState === 'loading' ? 'Cargando historial…'
+    : currentSaveState === 'clean' ? 'Sin cambios por guardar'
+      : currentSaveState === 'pending' ? 'Pendiente de guardado…'
+        : currentSaveState === 'saving' ? 'Guardando…'
+          : currentSaveState === 'saved' ? 'Guardado en este dispositivo'
+            : 'No se pudo guardar';
+  const currentSaveError = current ? saveErrors[current.id] : undefined;
+  const currentIsDeleting = Boolean(current && deletingConversationIds.includes(current.id));
 
   return (
     <div className="chat-assistant-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) void closeAssistant(); }}>
       <section ref={dialogRef} className="chat-assistant" role="dialog" aria-modal="true" aria-labelledby="chat-assistant-title" tabIndex={-1}>
         <header className="chat-assistant-header">
           <div className="chat-assistant-brand"><span className="chat-assistant-mark"><AssistantIcon name="spark" size={17} /></span><div><span className="section-kicker">Glyphind · asistente de proyectos</span><h2 id="chat-assistant-title">Chat general</h2></div></div>
-          <div className="chat-assistant-head-actions"><span className="chat-local-badge"><i /> Local por defecto</span><button ref={closeButtonRef} className="icon-button" onClick={() => void closeAssistant()} disabled={busy} aria-label="Cerrar asistente"><AssistantIcon name="close" size={16} /></button></div>
+          <div className="chat-assistant-head-actions"><span className="chat-local-badge"><i /> Local por defecto</span><button ref={closeButtonRef} className="icon-button" onClick={() => void closeAssistant()} disabled={busy || deletingConversationIds.length > 0} aria-label="Cerrar asistente"><AssistantIcon name="close" size={16} /></button></div>
         </header>
 
         <div className="chat-assistant-layout">
@@ -330,23 +363,23 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
                 const displayTitle = conversation.title === 'Nueva conversación' && conversation.draft?.trim() ? conversation.draft.trim().slice(0, 80) : conversation.title || 'Nueva conversación';
                 return (
                 <div className={`chat-history-row ${current?.id === conversation.id ? 'is-active' : ''}`} key={conversation.id}>
-                  <button onClick={() => selectConversation(conversation)} disabled={busy} title={displayTitle}>
+                  <button onClick={() => selectConversation(conversation)} disabled={busy || deletingConversationIds.includes(conversation.id)} title={displayTitle}>
                     <strong>{displayTitle}</strong>
                     <small>{conversation.messages.length ? `${conversation.messages.length} mensajes` : conversation.draft ? 'Borrador sin enviar' : 'Sin mensajes'} · {new Date(conversation.updatedAt).toLocaleDateString('es-MX')}</small>
                   </button>
-                  <button className="chat-delete-button" onClick={() => void removeConversation(conversation)} disabled={busy} aria-label={`Eliminar ${displayTitle}`} title="Eliminar conversación"><AssistantIcon name="trash" size={13} /></button>
+                  <button className="chat-delete-button" onClick={() => void removeConversation(conversation)} disabled={busy || deletingConversationIds.includes(conversation.id)} aria-label={`Eliminar ${displayTitle}`} title="Eliminar conversación"><AssistantIcon name="trash" size={13} /></button>
                 </div>
               );})}
               {conversations.length === 0 && <p className="chat-history-empty">Tus chats se guardarán en este dispositivo.</p>}
               {conversations.length > 0 && visibleConversations.length === 0 && <p className="chat-history-empty">No hay conversaciones que coincidan con «{conversationSearch}».</p>}
             </div>
-            <div className="chat-history-foot">Guardado local · autoguardado activo</div>
+            <div className="chat-history-foot">Historial local · el estado de guardado aparece junto al mensaje.</div>
           </aside>
 
           <div className="chat-main">
             <section className="chat-scope" aria-label="Alcance del asistente">
-              <div className="chat-scope-topline"><label htmlFor="chat-scope-select">Contexto</label><select id="chat-scope-select" value={current?.scope.mode ?? 'all-projects'} disabled={!current || busy} onChange={(event) => updateScope({ mode: event.target.value as ConversationScope['mode'], projectIds: event.target.value === 'selected-projects' ? current?.scope.projectIds ?? [] : [] })}><option value="all-projects">Todos los proyectos</option><option value="selected-projects">Elegir proyectos</option><option value="general">Chat general, sin proyectos</option></select><span>{scopeLabel}</span></div>
-              {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
+              <div className="chat-scope-topline"><label htmlFor="chat-scope-select">Contexto</label><select id="chat-scope-select" value={current?.scope.mode ?? 'all-projects'} disabled={!current || busy || currentIsDeleting} onChange={(event) => updateScope({ mode: event.target.value as ConversationScope['mode'], projectIds: event.target.value === 'selected-projects' ? current?.scope.projectIds ?? [] : [] })}><option value="all-projects">Todos los proyectos</option><option value="selected-projects">Elegir proyectos</option><option value="general">Chat general, sin proyectos</option></select><span>{scopeLabel}</span></div>
+              {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy || currentIsDeleting} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
               <p className="chat-privacy-note"><strong>Local:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché. El alcance elegido se guarda con esta conversación.</p>
             </section>
 
@@ -356,7 +389,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             {modelState === 'ready' && <div className="chat-model-ready" role="status">{modelProgress || 'Modelo local listo'}</div>}
 
             <div className="chat-messages" aria-label="Mensajes de la conversación" aria-live="polite">
-              {currentMessages.length === 0 && <div className="chat-empty"><span><AssistantIcon name="spark" size={22} /></span><h3>¿Qué quieres resolver?</h3><p>Pregunta sobre tus proyectos, compara ideas o pide ayuda general. Las respuestas sobre Glyphind mostrarán de qué proyecto provienen.</p><div className="chat-suggestions"><button onClick={() => setCurrent((value) => value ? { ...value, draft: '¿Qué proyectos tengo y de qué trata cada uno?', updatedAt: Date.now() } : value)} disabled={busy}>Resume mis proyectos</button><button onClick={() => setCurrent((value) => value ? { ...value, draft: 'Compara los temas principales de mis proyectos.', updatedAt: Date.now() } : value)} disabled={busy}>Compara proyectos</button></div></div>}
+              {currentMessages.length === 0 && <div className="chat-empty"><span><AssistantIcon name="spark" size={22} /></span><h3>¿Qué quieres resolver?</h3><p>Pregunta sobre tus proyectos, compara ideas o pide ayuda general. Las respuestas sobre Glyphind mostrarán de qué proyecto provienen.</p><div className="chat-suggestions"><button onClick={() => setCurrent((value) => value ? { ...value, draft: '¿Qué proyectos tengo y de qué trata cada uno?', updatedAt: nextConversationUpdatedAt(value) } : value)} disabled={busy}>Resume mis proyectos</button><button onClick={() => setCurrent((value) => value ? { ...value, draft: 'Compara los temas principales de mis proyectos.', updatedAt: nextConversationUpdatedAt(value) } : value)} disabled={busy}>Compara proyectos</button></div></div>}
               {currentMessages.map((message) => (
                 <article className={`chat-message chat-message-${message.role} ${message.status === 'error' ? 'has-error' : ''}`} key={message.id}>
                   <div className="chat-message-label">{message.role === 'user' ? 'Tú' : 'Glyphind'}{message.status === 'generating' && <span> · escribiendo</span>}</div>
@@ -376,10 +409,11 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             </div>
 
             {error && <div className="chat-inline-error" role="alert">{error}</div>}
+            {currentSaveError && <div className="chat-inline-error chat-save-error" role="alert"><span>No se pudo guardar en este dispositivo: {currentSaveError}</span><button type="button" className="secondary-button" onClick={() => { if (current) void autosaver.flush(current.id).catch(() => undefined); }}>Reintentar</button></div>}
             <form className="chat-compose" onSubmit={sendMessage}>
               <label className="sr-only" htmlFor="chat-prompt">Mensaje para el asistente</label>
-              <textarea id="chat-prompt" value={currentDraft} onChange={(event) => setCurrent((value) => value ? { ...value, draft: event.target.value, updatedAt: Date.now() } : value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Escribe aquí; prepara el modelo local para enviar'} rows={2} disabled={busy} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-              <div className="chat-compose-footer"><span>{saveState === 'draft' ? 'Borrador · se guarda automáticamente' : saveState === 'saving' ? 'Guardando…' : saveState === 'saved' ? 'Conversación guardada' : saveState === 'error' ? 'Error de guardado' : 'Cargando historial…'} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!currentDraft.trim() || busy || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
+              <textarea id="chat-prompt" value={currentDraft} onChange={(event) => setCurrent((value) => value ? { ...value, draft: event.target.value, updatedAt: nextConversationUpdatedAt(value) } : value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Escribe aquí; prepara el modelo local para enviar'} rows={2} disabled={busy || currentIsDeleting} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+              <div className="chat-compose-footer"><span className={`chat-save-status is-${currentSaveState}`} role="status" aria-live="polite">{currentIsDeleting ? 'Eliminando conversación…' : currentSaveLabel} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!currentDraft.trim() || busy || currentIsDeleting || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
             </form>
             <div className="chat-cloud-note"><span>Nube opcional</span> No está configurada en esta versión. Al habilitarla, se mostrará el contexto exacto y se pedirá aprobación antes de cada envío.</div>
           </div>
