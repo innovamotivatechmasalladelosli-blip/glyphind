@@ -49,3 +49,20 @@ export function toggleDependency(items: TimelineItem[], sourceId: string, target
   if (!canAddDependency(items, sourceId, targetId)) return items;
   return items.map((item) => item.id === sourceId ? { ...item, dependsOn: [...dependsOn, targetId] } : item);
 }
+
+export function normalizeTimelineDependencies(items: TimelineItem[]): TimelineItem[] {
+  const validIds = new Set(items.map((item) => item.id));
+  let normalized = items.map((item) => ({ ...item, dependsOn: [] as string[] }));
+  for (const item of items) {
+    const seen = new Set<string>();
+    for (const dependencyId of item.dependsOn ?? []) {
+      if (!validIds.has(dependencyId) || dependencyId === item.id || seen.has(dependencyId)) continue;
+      seen.add(dependencyId);
+      if (!canAddDependency(normalized, item.id, dependencyId)) continue;
+      normalized = normalized.map((candidate) => candidate.id === item.id
+        ? { ...candidate, dependsOn: [...(candidate.dependsOn ?? []), dependencyId] }
+        : candidate);
+    }
+  }
+  return normalized;
+}

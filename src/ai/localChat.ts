@@ -26,6 +26,7 @@ type PendingRequest = {
 let worker: Worker | null = null;
 let sequence = 0;
 let generationInFlight = false;
+let modelReady = false;
 const pending = new Map<number, PendingRequest>();
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -37,6 +38,7 @@ function failPending(message: string): void {
   for (const request of pending.values()) request.reject(error);
   pending.clear();
   generationInFlight = false;
+  modelReady = false;
   worker?.terminate();
   worker = null;
 }
@@ -89,9 +91,14 @@ function send(
   });
 }
 
+/** Sólo indica si el Worker de esta página todavía tiene preparado el modelo. */
+export function isLocalChatModelReady(): boolean {
+  return modelReady && worker !== null;
+}
+
 /** Descarga e inicializa el modelo sólo cuando la aplicación lo solicita explícitamente. */
 export function prepareLocalChatModel(onProgress?: (progress: LocalChatProgress) => void): Promise<void> {
-  return send({ action: 'prepare' }, onProgress, undefined, false);
+  return send({ action: 'prepare' }, onProgress, undefined, false).then(() => { modelReady = true; });
 }
 
 /** Genera una respuesta en el dispositivo y entrega los fragmentos conforme aparecen. */

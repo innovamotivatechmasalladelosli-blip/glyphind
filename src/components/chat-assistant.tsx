@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { appendConversationMessage, createChatConversation, hasConversationContent, nextConversationUpdatedAt, type ChatConversation, type CitationCheck, type ConversationMessage, type ConversationScope } from '../domain/conversations';
+import { appendConversationMessage, createChatConversation, hasConversationContent, nextConversationUpdatedAt, recoverInterruptedConversations, type ChatConversation, type CitationCheck, type ConversationMessage, type ConversationScope } from '../domain/conversations';
 import { createLocalId } from '../domain/ids';
 import type { Project } from '../domain/model';
 import { retrieveProjectContextSemantically } from '../ai/project-context';
 import { citationChecksUnavailable, reviewAnswerCitations } from '../ai/citation-review';
 import type { ContextEmbeddingProgress } from '../ai/context-embeddings';
-import { prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
+import { isLocalChatModelReady, prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
 import { ConversationAutosaver, type ConversationSaveStatus } from '../storage/conversation-autosave';
 import { conversationRepository } from '../storage/conversations';
 import { persistWorkspaceRecoverySnapshot } from '../storage/workspace';
@@ -66,6 +66,20 @@ function conversationSearchText(conversation: ChatConversation, projects: Projec
   ].filter(Boolean).join(' ');
 }
 
+function conversationScopeLabel(conversation: ChatConversation, projectCount: number): string {
+  if (conversation.scope.mode === 'general') return 'Sin contexto de proyectos';
+  if (conversation.scope.mode === 'all-projects') return `Todos los proyectos (${projectCount})`;
+  const count = conversation.scope.projectIds.length;
+  return `${count} ${count === 1 ? 'proyecto seleccionado' : 'proyectos seleccionados'}`;
+}
+
+function conversationSaveLabel(status: ConversationSaveStatus | undefined, isPersisted: boolean): string {
+  if (status === 'error') return 'Error al guardar';
+  if (status === 'saving') return 'Guardando…';
+  if (status === 'pending') return 'Pendiente de guardado…';
+  return status === 'saved' || isPersisted ? 'Guardado' : 'Pendiente de guardado…';
+}
+
 export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [current, setCurrent] = useState<ChatConversation | null>(null);
@@ -73,7 +87,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [saveStates, setSaveStates] = useState<Record<string, ConversationSaveStatus>>({});
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
   const [deletingConversationIds, setDeletingConversationIds] = useState<string[]>([]);
-  const [modelState, setModelState] = useState<ModelState>('idle');
+  const [modelState, setModelState] = useState<ModelState>(() => isLocalChatModelReady() ? 'ready' : 'idle');
   const [modelProgress, setModelProgress] = useState('');
   const [modelError, setModelError] = useState('');
   const [error, setError] = useState('');
@@ -83,6 +97,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
   const persistedUpdatedAtRef = useRef(new Map<string, number>());
+  const activeGeneratingMessageIdsRef = useRef(new Set<string>());
   const dialogRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -115,10 +130,13 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     let mounted = true;
     conversationRepository.list().then((items) => {
       if (!mounted) return;
-      setConversations(items);
-      setCurrent(items[0] ?? createChatConversation());
+      const recoveredItems = recoverInterruptedConversations(items, Date.now(), activeGeneratingMessageIdsRef.current);
+      const recovered = recoveredItems.filter((conversation, index) => conversation !== items[index]);
+      setConversations(recoveredItems);
+      setCurrent(recoveredItems[0] ?? createChatConversation());
       items.forEach((conversation) => persistedUpdatedAtRef.current.set(conversation.id, conversation.updatedAt));
       setSaveStates(Object.fromEntries(items.map((conversation) => [conversation.id, 'saved' as const])));
+      recovered.forEach((conversation) => autosaver.schedule(conversation));
       setHistoryLoading(false);
     }).catch(() => {
       if (!mounted) return;
@@ -199,14 +217,15 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     event.preventDefault();
     const question = current?.draft?.trim() ?? '';
     if (!current || !question || busy || modelState !== 'ready') return;
-    if (current.scope.mode === 'selected-projects' && current.scope.projectIds.length === 0) {
-      setError('Selecciona al menos un proyecto o cambia el alcance de la conversación.');
+    if (current.scope.mode === 'selected-projects' && !projects.some((project) => current.scope.projectIds.includes(project.id))) {
+      setError('Selecciona al menos un proyecto disponible o cambia el alcance de la conversación.');
       return;
     }
     setError('');
     setBusy(true);
     const userMessage: ConversationMessage = { id: createLocalId('message'), role: 'user', content: question, createdAt: Date.now() };
     const assistantId = createLocalId('message');
+    activeGeneratingMessageIdsRef.current.add(assistantId);
     const withUser = appendConversationMessage(current, userMessage);
     const withAssistant = appendConversationMessage(withUser, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now(), status: 'generating' });
     setCurrent(withAssistant);
@@ -260,8 +279,14 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     } catch (generationError) {
       const message = generationError instanceof Error ? generationError.message : 'No se pudo generar la respuesta.';
       setError(message);
+      if (!isLocalChatModelReady()) {
+        setModelState('error');
+        setModelError('El modelo local dejó de estar disponible. Vuelve a preparar el chat para reintentarlo.');
+        setModelProgress('');
+      }
       setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (item) => ({ ...item, status: 'error', content: item.content || 'No se pudo generar una respuesta. Puedes volver a intentarlo.' })) : conversation);
     } finally {
+      activeGeneratingMessageIdsRef.current.delete(assistantId);
       setBusy(false);
     }
   };
@@ -342,6 +367,9 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             : 'No se pudo guardar';
   const currentSaveError = current ? saveErrors[current.id] : undefined;
   const currentIsDeleting = Boolean(current && deletingConversationIds.includes(current.id));
+  const missingProjectIds = current?.scope.mode === 'selected-projects'
+    ? current.scope.projectIds.filter((id) => !projects.some((project) => project.id === id))
+    : [];
 
   return (
     <div className="chat-assistant-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) void closeAssistant(); }}>
@@ -361,11 +389,13 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             <div className="chat-history-list">
               {visibleConversations.map((conversation) => {
                 const displayTitle = conversation.title === 'Nueva conversación' && conversation.draft?.trim() ? conversation.draft.trim().slice(0, 80) : conversation.title || 'Nueva conversación';
+                const saveLabel = conversationSaveLabel(saveStates[conversation.id], persistedUpdatedAtRef.current.has(conversation.id));
                 return (
                 <div className={`chat-history-row ${current?.id === conversation.id ? 'is-active' : ''}`} key={conversation.id}>
-                  <button onClick={() => selectConversation(conversation)} disabled={busy || deletingConversationIds.includes(conversation.id)} title={displayTitle}>
+                  <button onClick={() => selectConversation(conversation)} disabled={busy || deletingConversationIds.includes(conversation.id)} title={displayTitle} aria-pressed={current?.id === conversation.id}>
                     <strong>{displayTitle}</strong>
-                    <small>{conversation.messages.length ? `${conversation.messages.length} mensajes` : conversation.draft ? 'Borrador sin enviar' : 'Sin mensajes'} · {new Date(conversation.updatedAt).toLocaleDateString('es-MX')}</small>
+                    <small>{conversation.messages.length ? `${conversation.messages.length} mensajes` : conversation.draft ? 'Borrador sin enviar' : 'Sin mensajes'} · {conversationScopeLabel(conversation, projects.length)}</small>
+                    <small className={`chat-history-save is-${saveStates[conversation.id] ?? (persistedUpdatedAtRef.current.has(conversation.id) ? 'saved' : 'pending')}`}>{saveLabel} · {new Date(conversation.updatedAt).toLocaleDateString('es-MX')}</small>
                   </button>
                   <button className="chat-delete-button" onClick={() => void removeConversation(conversation)} disabled={busy || deletingConversationIds.includes(conversation.id)} aria-label={`Eliminar ${displayTitle}`} title="Eliminar conversación"><AssistantIcon name="trash" size={13} /></button>
                 </div>
@@ -373,13 +403,14 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
               {conversations.length === 0 && <p className="chat-history-empty">Tus chats se guardarán en este dispositivo.</p>}
               {conversations.length > 0 && visibleConversations.length === 0 && <p className="chat-history-empty">No hay conversaciones que coincidan con «{conversationSearch}».</p>}
             </div>
-            <div className="chat-history-foot">Historial local · el estado de guardado aparece junto al mensaje.</div>
+            <div className="chat-history-foot">Historial local · cada conversación se guarda automáticamente en este dispositivo.</div>
           </aside>
 
           <div className="chat-main">
             <section className="chat-scope" aria-label="Alcance del asistente">
               <div className="chat-scope-topline"><label htmlFor="chat-scope-select">Contexto</label><select id="chat-scope-select" value={current?.scope.mode ?? 'all-projects'} disabled={!current || busy || currentIsDeleting} onChange={(event) => updateScope({ mode: event.target.value as ConversationScope['mode'], projectIds: event.target.value === 'selected-projects' ? current?.scope.projectIds ?? [] : [] })}><option value="all-projects">Todos los proyectos</option><option value="selected-projects">Elegir proyectos</option><option value="general">Chat general, sin proyectos</option></select><span>{scopeLabel}</span></div>
               {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy || currentIsDeleting} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
+              {missingProjectIds.length > 0 && <p className="chat-scope-warning" role="status">{missingProjectIds.length} {missingProjectIds.length === 1 ? 'proyecto seleccionado ya no está disponible' : 'proyectos seleccionados ya no están disponibles'}. No se usarán como contexto. <button type="button" disabled={busy || currentIsDeleting} onClick={() => { if (current) updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.filter((id) => !missingProjectIds.includes(id)) }); }}>Quitar del alcance</button></p>}
               <p className="chat-privacy-note"><strong>Local:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché. El alcance elegido se guarda con esta conversación.</p>
             </section>
 
@@ -392,8 +423,9 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
               {currentMessages.length === 0 && <div className="chat-empty"><span><AssistantIcon name="spark" size={22} /></span><h3>¿Qué quieres resolver?</h3><p>Pregunta sobre tus proyectos, compara ideas o pide ayuda general. Las respuestas sobre Glyphind mostrarán de qué proyecto provienen.</p><div className="chat-suggestions"><button onClick={() => setCurrent((value) => value ? { ...value, draft: '¿Qué proyectos tengo y de qué trata cada uno?', updatedAt: nextConversationUpdatedAt(value) } : value)} disabled={busy}>Resume mis proyectos</button><button onClick={() => setCurrent((value) => value ? { ...value, draft: 'Compara los temas principales de mis proyectos.', updatedAt: nextConversationUpdatedAt(value) } : value)} disabled={busy}>Compara proyectos</button></div></div>}
               {currentMessages.map((message) => (
                 <article className={`chat-message chat-message-${message.role} ${message.status === 'error' ? 'has-error' : ''}`} key={message.id}>
-                  <div className="chat-message-label">{message.role === 'user' ? 'Tú' : 'Glyphind'}{message.status === 'generating' && <span> · escribiendo</span>}</div>
+                  <div className="chat-message-label">{message.role === 'user' ? 'Tú' : 'Glyphind'}{message.status === 'generating' && <span> · escribiendo</span>}{message.status === 'error' && message.role === 'assistant' && <span> · generación interrumpida</span>}</div>
                   <p>{message.content || (message.status === 'generating' ? '…' : '')}</p>
+                  {message.status === 'error' && message.role === 'assistant' && <small role="status">La respuesta no se completó. Se conservó el texto parcial; puedes pedir otra respuesta.</small>}
                   {Boolean(message.citationChecks?.length) && <section className="chat-citation-review" aria-label="Revisión local de citas">
                     <strong>Revisión por frase · orientativa</strong>
                     <ul>{message.citationChecks?.map((check, index) => <li className={`citation-check-${check.status}`} key={`${index}-${check.claim}`}>

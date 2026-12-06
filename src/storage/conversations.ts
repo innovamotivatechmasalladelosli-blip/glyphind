@@ -61,17 +61,17 @@ function readFallback(storage: KeyValueStorage | undefined, id: string): ChatCon
 function listFallback(storage: KeyValueStorage | undefined): ChatConversation[] {
   if (!storage) return [];
   const conversations: ChatConversation[] = [];
-  try {
-    for (let index = 0; index < storage.length; index += 1) {
+  for (let index = 0; index < storage.length; index += 1) {
+    try {
       const key = storage.key(index);
       if (!key?.startsWith(FALLBACK_PREFIX)) continue;
       const raw = storage.getItem(key);
       if (!raw) continue;
       const conversation = normalizeChatConversation(JSON.parse(raw));
       if (conversation) conversations.push(conversation);
+    } catch {
+      // Un registro corrupto no debe impedir la lectura de los demás.
     }
-  } catch {
-    // Un registro corrupto o un storage no disponible no debe ocultar los demás.
   }
   return conversations;
 }
@@ -79,6 +79,10 @@ function listFallback(storage: KeyValueStorage | undefined): ChatConversation[] 
 function preferNewest(current: ChatConversation | undefined, candidate: ChatConversation | undefined) {
   if (!candidate) return current;
   return !current || candidate.updatedAt > current.updatedAt ? candidate : current;
+}
+
+function isIndexedDbUnavailable(error: unknown) {
+  return error instanceof Error && error.message === 'IndexedDB no disponible';
 }
 
 export function createConversationRepository(options: RepositoryOptions = {}): ConversationRepository {
@@ -142,21 +146,27 @@ export function createConversationRepository(options: RepositoryOptions = {}): C
     },
 
     async delete(id) {
-      let indexedDbError: unknown;
-      try {
-        if (backend) await backend.delete(id);
-      } catch (error) {
-        indexedDbError = error;
+      const failures: unknown[] = [];
+      if (backend) {
+        try {
+          await backend.delete(id);
+        } catch (error) {
+          if (!isIndexedDbUnavailable(error)) failures.push(error);
+        }
       }
-      let fallbackRemoved = false;
-      try {
-        storage?.removeItem(fallbackKey(id));
-        fallbackRemoved = Boolean(storage);
-      } catch {
-        // Si ambos almacenes fallan, se informa al llamador.
+      if (storage) {
+        try {
+          storage.removeItem(fallbackKey(id));
+        } catch (error) {
+          failures.push(error);
+        }
       }
-      if (indexedDbError && !fallbackRemoved) {
-        throw new Error('No se pudo eliminar la conversación de los almacenes locales.');
+      if (failures.length > 0) {
+        const detail = failures
+          .map((error) => error instanceof Error ? error.message : String(error))
+          .filter(Boolean)
+          .join(' ');
+        throw new Error(`No se pudo eliminar la conversación de todos los almacenes locales.${detail ? ` ${detail}` : ''}`);
       }
     },
   };

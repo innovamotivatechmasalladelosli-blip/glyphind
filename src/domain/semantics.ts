@@ -71,8 +71,8 @@ export function reorderCycleNode(nodes: DiagramNode[], nodeId: string, offset: -
 
 export function ensureVennGroups(project: Project): GlyphindGroup[] {
   const nodeIds = new Set(project.nodes.map((node) => node.id));
-  const groups = (project.groups ?? []).map((group) => ({ ...group, nodeIds: (Array.isArray(group.nodeIds) ? group.nodeIds : []).filter((id) => nodeIds.has(id)) }));
-  if (groups.length >= 2) return groups;
+  const groups = (project.groups ?? []).slice(0, 2).map((group) => ({ ...group, nodeIds: [...new Set((Array.isArray(group.nodeIds) ? group.nodeIds : []).filter((id) => nodeIds.has(id)))] }));
+  if (groups.length === 2) return groups;
   const defaults: GlyphindGroup[] = [
     { id: 'set-a', label: 'Grupo A', nodeIds: project.nodes.filter((node) => node.id === 'set-a' || node.id.startsWith('set-a-') || node.id === 'shared' || node.id.startsWith('shared-') || ['Grupo A', 'En común'].includes(node.label)).map((node) => node.id), color: '#7c72d6' },
     { id: 'set-b', label: 'Grupo B', nodeIds: project.nodes.filter((node) => node.id === 'set-b' || node.id.startsWith('set-b-') || node.id === 'shared' || node.id.startsWith('shared-') || ['Grupo B', 'En común'].includes(node.label)).map((node) => node.id), color: '#df78af' },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendConversationMessage, createChatConversation, hasConversationContent, hasConversationMessages, mergeChatConversations, normalizeChatConversation, type ChatConversation } from './conversations';
+import { appendConversationMessage, createChatConversation, hasConversationContent, hasConversationMessages, mergeChatConversations, normalizeChatConversation, recoverInterruptedConversations, type ChatConversation } from './conversations';
 
 function conversationFixture(): ChatConversation {
   return {
@@ -104,4 +104,29 @@ test('fusiona respaldos sin reemplazar conversaciones locales más recientes', (
   assert.deepEqual(merged.map(({ id }) => id), ['conversation-test', 'conversation-new']);
   assert.equal(merged[0].title, 'Local reciente');
   assert.equal(merged[1].title, 'Desde respaldo');
+});
+
+test('recupera todas las conversaciones interrumpidas y avanza sus timestamps', () => {
+  const first = { ...conversationFixture(), id: 'first', updatedAt: 100, messages: [{ id: 'm1', role: 'assistant' as const, content: 'Parte recibida', createdAt: 90, status: 'generating' as const }] };
+  const second = { ...conversationFixture(), id: 'second', updatedAt: 200, messages: [{ id: 'm2', role: 'assistant' as const, content: '', createdAt: 190, status: 'generating' as const }] };
+  const recovered = recoverInterruptedConversations([first, second], 500);
+  assert.equal(recovered[0].messages[0].status, 'error');
+  assert.equal(recovered[0].messages[0].content, 'Parte recibida');
+  assert.equal(recovered[0].updatedAt, 500);
+  assert.equal(recovered[1].messages[0].status, 'error');
+  assert.equal(recovered[1].updatedAt, 500);
+});
+
+test('no recupera un mensaje que pertenece a una generación todavía activa', () => {
+  const conversation = { ...conversationFixture(), messages: [{ id: 'active', role: 'assistant' as const, content: 'En curso', createdAt: 100, status: 'generating' as const }] };
+  const recovered = recoverInterruptedConversations([conversation], 500, new Set(['active']));
+  assert.strictEqual(recovered[0], conversation);
+  assert.equal(recovered[0].messages[0].status, 'generating');
+  assert.equal(recovered[0].updatedAt, 100);
+});
+
+test('no-op para conversaciones sin generaciones interrumpidas', () => {
+  const conversation = { ...conversationFixture(), messages: [{ id: 'done', role: 'assistant' as const, content: 'Completa', createdAt: 100, status: 'complete' as const }] };
+  const recovered = recoverInterruptedConversations([conversation], 500);
+  assert.strictEqual(recovered[0], conversation);
 });

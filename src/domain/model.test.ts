@@ -32,6 +32,15 @@ test('crea relaciones explícitas de retorno para diagramas tipo ciclo', () => {
   assert.equal(edges.every((edge) => edge.relation === 'siguiente paso'), true);
 });
 
+test('normaliza un ciclo abierto sin agregar una relación de retorno', () => {
+  const project = normalizeProject({
+    id: 'open-cycle', name: 'Secuencia', type: 'cycle',
+    nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+    data: { cycle: { closedLoop: false } },
+  });
+  assert.deepEqual(project.edges.map(({ from, to }) => [from, to]), [['a', 'b']]);
+});
+
 test('conserva relaciones explícitas y descarta endpoints inválidos', () => {
   const project = normalizeProject({
     id: 'explicit-1',

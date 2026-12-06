@@ -48,7 +48,7 @@
 ## Verificación de entrega
 
 - [x] `npm run typecheck` termina sin errores.
-- [x] `npm test` ejecuta 123 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, reconexión segura de conectores, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores, adaptadores de herramientas comunes, búsqueda del Chat general en la paleta y debounce/reintento del autosave del workspace.
+- [x] `npm test` ejecuta 138 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, reconexión segura de conectores, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores, adaptadores de herramientas comunes, búsqueda del Chat general en la paleta y debounce/reintento del autosave del workspace.
 - [x] `npm run build` genera la SPA, el Worker de análisis, el Worker Cloudflare separado, los artefactos WASM de Transformers.js, el manifiesto y el Service Worker.
 - [x] El repositorio canónico de GitHub se utilizó como fuente de trabajo y conserva el flujo de build estático.
 
@@ -68,7 +68,7 @@
 - [ ] Carga dinámica de código aportado por usuarios aún no habilitada; requiere un sandbox con aislamiento/permisos auditados y pruebas ante código malicioso, no sólo un registro de metadatos.
 - [x] Extracción HTML usa DOMParser en documento inerte, descarta elementos activos/embebidos y limita la fuente a 2 MB; importación de archivos limita a 10 MB.
 - [x] El workflow `.github/workflows/ci.yml` automatiza typecheck, suite de pruebas y build en pushes y pull requests.
-- [x] `npm run build` (incluye `tsc -b`), `npm run typecheck` y `npm test` (123 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil, modo de conexión directa, reconexión, organización del canvas y autosave del workspace.
+- [x] `npm run build` (incluye `tsc -b`), `npm run typecheck` y `npm test` (138 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil, modo de conexión directa, reconexión, organización del canvas y autosave del workspace.
 - [x] CI (run `42858873126`) y GitHub Pages (run `42858868611`) terminaron con éxito para `7caa41a`; la URL pública responde HTTP 200.
 - [x] Smoke test en la página pública: URL CORS bloqueada lleva a consentimiento, el Worker entrega texto para análisis local y se crea un mapa editable con dos hallazgos y sus fuentes; la descarga PNG es válida y mide 2400×1600.
 - [x] Matriz comparativa con opciones/criterios/celdas editables, ciclo con orden y cierre explícito, y conjuntos A/B con pertenencia e intersección editables; sus estructuras y referencias de página se guardan localmente, CSV/Markdown exportan datos semánticos y JSON conserva relaciones de ciclo/página.
@@ -107,9 +107,21 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 ## Chat general y control de conversaciones
 
 - [x] El asistente permite conversar sobre todos los proyectos, elegir proyectos concretos o usar un chat general sin contexto privado; las respuestas sobre proyectos enlazan sus fuentes locales.
-- [x] Mensajes, alcance y borradores se autoguardan localmente; los borradores se restauran al volver a una conversación y el cierre u ocultamiento de la pestaña intenta vaciar escrituras pendientes.
+- [x] Mensajes, alcance y borradores se autoguardan localmente (debounce de 500 ms y espera máxima de 3 s aun durante escritura continua); los borradores se restauran al volver a una conversación y el cierre u ocultamiento de la pestaña intenta vaciar escrituras pendientes.
 - [x] El alcance escogido se conserva por conversación y se indica en la interfaz que no sale del dispositivo.
 - [x] El historial permite buscar por título, mensajes, proyectos incluidos y referencias; el modo local sigue siendo predeterminado y la nube no está configurada.
 - [x] El chat comunica estados de autoguardado por conversación (pendiente, guardando, guardado o error), permite reintentar y espera escrituras activas al borrar para que el chat no reaparezca; los timestamps avanzan incluso si varios cambios ocurren en el mismo milisegundo.
+- [x] Al reabrir, las respuestas interrumpidas se marcan como error y se conserva el texto parcial que alcanzó a guardarse; un modelo que siga preparado en el Worker activo puede reutilizarse. Se avisa cuando un proyecto seleccionado ya no existe y se permite quitarlo del alcance.
+- [x] El borrado informa fallos de cualquiera de los almacenes locales para permitir reintentar, y un registro fallback corrupto no bloquea la lectura de los demás.
 - [x] El autoguardado del workspace integra estados compartidos (pendiente, guardando, guardado y error) en las cabeceras y herramientas; el dock deja a un toque el Chat general en todos los editores.
-- [x] `npm run typecheck`, `npm test` (123 pruebas), `npm run build` y `git diff --check` pasan para esta tanda.
+- [x] `npm run typecheck`, `npm test` (138 pruebas), `npm run build` y `git diff --check` pasan para esta tanda.
+
+## Pasada de accesibilidad y uso móvil en los siete editores
+
+- [x] Se añadieron nombres y regiones accesibles, texto solo para lector de pantalla, foco de alto contraste, colores de texto más legibles, pistas visibles para desplazamiento horizontal y controles táctiles de al menos 44 px.
+- [x] Documentos: listas y listas de tareas, tablas con desplazamiento horizontal, enlaces/código/formato seguro y controles de páginas con etiquetas y objetivos táctiles mejorados.
+- [x] Presentaciones: diapositivas con nombre y estado accesibles; al añadir, duplicar, mover o eliminar se conserva una navegación predecible, y sincronizar diagramas mantiene orden/contenido editado y desvincula proyectos ausentes sin borrar texto.
+- [x] Tablero: búsqueda por título/detalle, aviso de desbordamiento WIP, límites que no pueden reducirse por debajo de las tarjetas existentes y devolución del foco tras añadir, duplicar, mover o eliminar tarjetas.
+- [x] Cronograma: etiquetas contextuales, foco después de cambios estructurales y reparación de dependencias importadas con referencias inválidas o ciclos; matriz, ciclo y conjuntos presentan semántica mejorada y referencias Venn inválidas se filtran.
+- [x] Inspección manual de escritorio: el borrador del Chat general permaneció guardado tras cerrar y reabrir el chat.
+- [ ] Inspección visual manual en tamaños móviles y prueba física con TalkBack/VoiceOver; no se han probado en esta tanda.

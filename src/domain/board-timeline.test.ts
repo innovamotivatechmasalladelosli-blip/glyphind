@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BoardColumn, TimelineItem } from './model';
-import { canAddDependency, moveBoardCard, reorderBoardColumn, toggleDependency } from './board-timeline';
+import { canAddDependency, moveBoardCard, normalizeTimelineDependencies, reorderBoardColumn, toggleDependency } from './board-timeline';
 
 const board: BoardColumn[] = [
   { id: 'todo', title: 'Pendiente', cards: [{ id: 'a', title: 'A', detail: '' }] },
@@ -36,4 +36,15 @@ test('permite dependencias acíclicas y bloquea referencias propias o ciclos', (
   assert.deepEqual(toggleDependency(items, 'c', 'b')[2].dependsOn, ['b']);
   assert.equal(toggleDependency(items, 'a', 'b'), items);
   assert.deepEqual(toggleDependency(toggleDependency(items, 'c', 'b'), 'c', 'b')[2].dependsOn, []);
+});
+
+test('repara dependencias importadas eliminando referencias inválidas y ciclos', () => {
+  const imported: TimelineItem[] = [
+    { id: 'a', title: 'A', date: '', detail: '', dependsOn: ['b', 'a', 'missing', 'b'] },
+    { id: 'b', title: 'B', date: '', detail: '', dependsOn: ['a'] },
+    { id: 'c', title: 'C', date: '', detail: '', dependsOn: ['b'] },
+  ];
+  const repaired = normalizeTimelineDependencies(imported);
+  assert.deepEqual(repaired.map((item) => item.dependsOn), [['b'], [], ['b']]);
+  assert.deepEqual(imported[0].dependsOn, ['b', 'a', 'missing', 'b']);
 });

@@ -5,11 +5,15 @@ import { createConversationRepository, type ConversationBackend, type KeyValueSt
 
 class MemoryStorage implements KeyValueStorage {
   private values = new Map<string, string>();
+  failRemove = false;
   get length() { return this.values.size; }
   key(index: number) { return [...this.values.keys()][index] ?? null; }
   getItem(key: string) { return this.values.get(key) ?? null; }
   setItem(key: string, value: string) { this.values.set(key, value); }
-  removeItem(key: string) { this.values.delete(key); }
+  removeItem(key: string) {
+    if (this.failRemove) throw new Error('fallo localStorage');
+    this.values.delete(key);
+  }
 }
 
 class MemoryBackend implements ConversationBackend {
@@ -69,4 +73,50 @@ test('al combinar almacenes conserva el registro con la fecha de actualización 
   storage.setItem('glyphind-conversation-v1:same', JSON.stringify(fixture('same', 50)));
   const repository = createConversationRepository({ backend, fallbackStorage: storage });
   assert.equal((await repository.load('same'))?.updatedAt, 50);
+});
+
+test('informa si IndexedDB falla al borrar aunque localStorage sí se elimine y permite reintentar', async () => {
+  const backend = new MemoryBackend();
+  const storage = new MemoryStorage();
+  const conversation = fixture('partial-indexeddb', 60);
+  backend.values.set(conversation.id, conversation);
+  storage.setItem(`glyphind-conversation-v1:${conversation.id}`, JSON.stringify(conversation));
+  const repository = createConversationRepository({ backend, fallbackStorage: storage });
+  backend.fail = true;
+
+  await assert.rejects(repository.delete(conversation.id), /No se pudo eliminar/);
+  assert.equal(backend.values.has(conversation.id), true);
+  assert.equal(storage.getItem(`glyphind-conversation-v1:${conversation.id}`), null);
+
+  backend.fail = false;
+  await repository.delete(conversation.id);
+  assert.equal(await repository.load(conversation.id), undefined);
+});
+
+test('informa si localStorage falla al borrar aunque IndexedDB sí se elimine y permite reintentar', async () => {
+  const backend = new MemoryBackend();
+  const storage = new MemoryStorage();
+  const conversation = fixture('partial-localstorage', 70);
+  backend.values.set(conversation.id, conversation);
+  storage.setItem(`glyphind-conversation-v1:${conversation.id}`, JSON.stringify(conversation));
+  const repository = createConversationRepository({ backend, fallbackStorage: storage });
+  storage.failRemove = true;
+
+  await assert.rejects(repository.delete(conversation.id), /No se pudo eliminar/);
+  assert.deepEqual(await repository.load(conversation.id), conversation);
+  assert.equal(backend.values.has(conversation.id), false);
+
+  storage.failRemove = false;
+  await repository.delete(conversation.id);
+  assert.equal(await repository.load(conversation.id), undefined);
+});
+
+test('omite un registro fallback JSON corrupto y continúa con los demás', async () => {
+  const storage = new MemoryStorage();
+  const valid = fixture('valid-after-corrupt', 80);
+  storage.setItem('glyphind-conversation-v1:corrupt', '{no es JSON');
+  storage.setItem(`glyphind-conversation-v1:${valid.id}`, JSON.stringify(valid));
+  const repository = createConversationRepository({ fallbackStorage: storage });
+
+  assert.deepEqual(await repository.list(), [valid]);
 });

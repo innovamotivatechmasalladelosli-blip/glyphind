@@ -1,4 +1,5 @@
 import type { ChatConversation } from './conversations';
+import { createCycleEdges } from './semantics';
 
 export type NodeShape = 'card' | 'circle' | 'pill' | 'diamond' | 'hexagon';
 export type BlockKind = 'text' | 'image' | 'source' | 'table' | 'diagram';
@@ -160,7 +161,10 @@ export function normalizeProject(input: unknown): Project {
   const suppliedEdges = Array.isArray(raw.edges)
     ? raw.edges.map((edge, index) => normalizeEdge(edge as Partial<GlyphindEdge>, index, nodes)).filter((edge): edge is GlyphindEdge => Boolean(edge))
     : [];
-  const edges = suppliedEdges.length || nodes.length < 2 ? suppliedEdges : createEdgesFromNodes(String(raw.type || 'flow'), nodes);
+  const cycleIsOpen = raw.type === 'cycle' && Boolean(raw.data && typeof raw.data === 'object' && (raw.data as ProjectData).cycle?.closedLoop === false);
+  const edges = suppliedEdges.length || nodes.length < 2
+    ? suppliedEdges
+    : cycleIsOpen ? createCycleEdges(nodes, false) : createEdgesFromNodes(String(raw.type || 'flow'), nodes);
   const sourceIds = new Set((Array.isArray(raw.sources) ? raw.sources : []).map((source) => String((source as GlyphindSource).id)));
   const migratedSources = nodes.filter((node) => node.sourceUrl && !sourceIds.has(`source-${node.id}`)).map((node) => ({
     id: `source-${node.id}`,

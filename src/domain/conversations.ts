@@ -161,6 +161,24 @@ export function mergeChatConversations(existing: ChatConversation[], incoming: u
   return [...byId.values()].sort((left, right) => right.updatedAt - left.updatedAt || right.createdAt - left.createdAt);
 }
 
+/** Convierte en error las respuestas que quedaron generando al cerrar una sesión. */
+export function recoverInterruptedConversations(
+  conversations: ChatConversation[],
+  now = Date.now(),
+  activeGeneratingMessageIds: ReadonlySet<string> = new Set(),
+): ChatConversation[] {
+  return conversations.map((conversation) => {
+    let recovered = false;
+    const messages = conversation.messages.map((message) => {
+      if (message.status !== 'generating' || activeGeneratingMessageIds.has(message.id)) return message;
+      recovered = true;
+      return { ...message, status: 'error' as const };
+    });
+    if (!recovered) return conversation;
+    return { ...conversation, updatedAt: nextConversationUpdatedAt(conversation, now), messages };
+  });
+}
+
 export function createChatConversation(now = Date.now()): ChatConversation {
   return {
     schemaVersion: 1,

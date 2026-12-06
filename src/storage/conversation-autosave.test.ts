@@ -22,6 +22,32 @@ test('coalesce los cambios pendientes y persiste la versión más reciente', asy
   assert.deepEqual(statuses, ['pending', 'saving', 'saved']);
 });
 
+test('guarda periódicamente durante cambios continuos sin esperar a que termine la generación', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const saved: number[] = [];
+  const autosaver = new ConversationAutosaver(async (conversation) => { saved.push(conversation.updatedAt); }, 500, undefined, undefined, 1000);
+  autosaver.schedule(fixture(2));
+  context.mock.timers.tick(400);
+  autosaver.schedule(fixture(3));
+  context.mock.timers.tick(400);
+  autosaver.schedule(fixture(4));
+  context.mock.timers.tick(200);
+  await Promise.resolve();
+  assert.deepEqual(saved, [4]);
+  await autosaver.flush();
+});
+
+test('cancelar elimina también el límite de espera de la conversación', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const saved: number[] = [];
+  const autosaver = new ConversationAutosaver(async (conversation) => { saved.push(conversation.updatedAt); }, 500, undefined, undefined, 1000);
+  autosaver.schedule(fixture(2));
+  autosaver.cancel('conversation-autosave');
+  context.mock.timers.tick(1500);
+  await autosaver.flush();
+  assert.deepEqual(saved, []);
+});
+
 test('serializa escrituras de una conversación y guarda la versión más reciente antes de indicar saved', async () => {
   const saved: number[] = [];
   const statuses: ConversationSaveStatus[] = [];

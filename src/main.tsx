@@ -1,4 +1,4 @@
-import { Component, StrictMode, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ErrorInfo, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Component, Fragment, StrictMode, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ErrorInfo, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { analyzeLocally, localAiModes } from './ai/localAi';
 import { populateProjectFromAnalysis } from './domain/diagram-generation';
@@ -17,7 +17,9 @@ import { createLocalId } from './domain/ids';
 import { mergeChatConversations, normalizeChatConversation, type ChatConversation } from './domain/conversations';
 import { appendConnectedNode, createConnectorEdge, reconnectConnector } from './domain/connectors';
 import { readFavoriteProjectIds, selectLibraryProjects, toggleFavoriteProject, writeFavoriteProjectIds, type ProjectSort } from './domain/project-library';
-import { moveBoardCard, reorderBoardColumn, toggleDependency } from './domain/board-timeline';
+import { moveBoardCard, normalizeTimelineDependencies, reorderBoardColumn, toggleDependency } from './domain/board-timeline';
+import { filterBoardCards } from './domain/board-search';
+import { syncPresentationSlides as mergePresentationSlides } from './domain/presentation-slides';
 import { alignSelectedNodes, distributeSelectedNodes, snapCanvasCoordinate, type CanvasAlignmentStrategy, type CanvasLayoutAxis } from './domain/canvas-layout';
 import { MAX_WEB_SOURCE_BYTES, readBoundedTextResponse } from './domain/source-read';
 import type { LocalAnalysisMode, LocalAnalysisProgress, LocalAnalysisResult } from './workers/analysis.worker';
@@ -330,11 +332,6 @@ function diagramSlideFor(project: Project): Slide {
 
 function presentationSlidesFor(projects: Project[]) {
   return projects.filter((project) => project.type !== 'presentation').map(diagramSlideFor);
-}
-
-function syncPresentationSlides(slides: Slide[], projects: Project[]) {
-  const manualSlides = slides.filter((slide) => !slide.diagramProjectId);
-  return [...manualSlides, ...presentationSlidesFor(projects)];
 }
 
 function initialData(type: string, relatedProjects: Project[] = []): ProjectData {
@@ -1079,7 +1076,7 @@ function App() {
         <header className="topbar">
           <button className="icon-button mobile-menu-button" aria-label="Abrir menú" onClick={() => setMobileMenu(true)}><Icon name="menu" /></button>
           <div className="breadcrumbs"><span>Espacio de trabajo</span><span className="breadcrumb-slash">/</span><strong>Proyectos</strong></div>
-          <div className="topbar-actions"><button className="assistant-topbar-button" onClick={() => setShowChat(true)} aria-haspopup="dialog"><Icon name="spark" size={15} /> Asistente</button><button className="top-new-button" onClick={openNewModal}><Icon name="plus" size={16} /> Nuevo proyecto</button></div>
+          <div className="topbar-actions"><button className="assistant-topbar-button" onClick={() => setShowChat(true)} aria-haspopup="dialog" aria-label="Abrir Chat general sobre todos tus proyectos"><Icon name="spark" size={15} /> Chat general</button><button className="top-new-button" onClick={openNewModal}><Icon name="plus" size={16} /> Nuevo proyecto</button></div>
         </header>
 
         <div className="page-wrap">
@@ -1202,19 +1199,78 @@ async function copyText(value: string) {
   document.execCommand('copy');
   helper.remove();
 }
+
+function safeMarkdownHref(value: string): string | null {
+  const href = value.trim();
+  if (!/^(https?:\/\/|mailto:)/i.test(href)) return null;
+  try {
+    const url = new URL(href);
+    return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderMarkdownInline(value: string): ReactNode {
+  const tokenPattern = /(\[[^\]]+\]\([^)]+\)|\*\*.+?\*\*|==.+?==|`[^`]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+  return value.split(tokenPattern).filter(Boolean).map((token, index) => {
+    const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
+    if (link) {
+      const href = safeMarkdownHref(link[2]);
+      return <Fragment key={index}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{renderMarkdownInline(link[1])}</a> : link[1]}</Fragment>;
+    }
+    if (token.startsWith('**') && token.endsWith('**')) return <Fragment key={index}><strong>{renderMarkdownInline(token.slice(2, -2))}</strong></Fragment>;
+    if (token.startsWith('==') && token.endsWith('==')) return <Fragment key={index}><mark>{renderMarkdownInline(token.slice(2, -2))}</mark></Fragment>;
+    if (token.startsWith('`') && token.endsWith('`')) return <Fragment key={index}><code>{token.slice(1, -1)}</code></Fragment>;
+    if ((token.startsWith('*') && token.endsWith('*')) || (token.startsWith('_') && token.endsWith('_'))) return <Fragment key={index}><em>{renderMarkdownInline(token.slice(1, -1))}</em></Fragment>;
+    return <Fragment key={index}>{token}</Fragment>;
+  });
+}
+
+function markdownTableCells(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
 function MarkdownPreview({ content }: { content: string }) {
   const lines = content.split('\n');
-  return <div className="document-preview" aria-label="Vista previa del documento">{lines.map((line, index) => {
-    if (!line.trim()) return <div className="preview-spacer" key={index} />;
-    if (/^###\s+/.test(line)) return <h4 key={index}>{line.replace(/^###\s+/, '')}</h4>;
-    if (/^##\s+/.test(line)) return <h3 key={index}>{line.replace(/^##\s+/, '')}</h3>;
-    if (/^#\s+/.test(line)) return <h2 key={index}>{line.replace(/^#\s+/, '')}</h2>;
-    if (/^---+$/.test(line.trim())) return <hr key={index} />;
-    if (/^>\s?/.test(line)) return <blockquote key={index}>{line.replace(/^>\s?/, '')}</blockquote>;
-    if (/^\- \[[ xX]\]\s+/.test(line)) return <li key={index} className="preview-task"><input type="checkbox" checked={/^\- \[[xX]\]/.test(line)} readOnly />{line.replace(/^\- \[[ xX]\]\s+/, '')}</li>;
-    if (/^[-*]\s+/.test(line)) return <li key={index}>{line.replace(/^[-*]\s+/, '')}</li>;
-    return <p key={index}>{line}</p>;
-  })}</div>;
+  const blocks: ReactNode[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) { blocks.push(<div className="preview-spacer" aria-hidden="true" key={`space-${index}`} />); index += 1; continue; }
+    const tableSeparator = index + 1 < lines.length && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index + 1]);
+    if (line.includes('|') && tableSeparator) {
+      const headers = markdownTableCells(line);
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) { rows.push(markdownTableCells(lines[index])); index += 1; }
+      blocks.push(<div className="preview-table-wrap" key={`table-${index}`}><table><caption className="sr-only">Tabla del documento</caption><thead><tr>{headers.map((cell, column) => <th scope="col" key={column}>{renderMarkdownInline(cell)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, column) => <td key={column}>{renderMarkdownInline(row[column] ?? '')}</td>)}</tr>)}</tbody></table></div>);
+      continue;
+    }
+    const listMatch = /^\s*(\d+\.|[-*])\s+(.+)$/.exec(line);
+    if (listMatch) {
+      const ordered = /^\d/.test(listMatch[1]);
+      const items: Array<{ text: string; checked?: boolean }> = [];
+      while (index < lines.length) {
+        const match = /^\s*(\d+\.|[-*])\s+(.+)$/.exec(lines[index]);
+        if (!match || /^\d/.test(match[1]) !== ordered) break;
+        const task = /^\[([ xX])\]\s+(.+)$/.exec(match[2]);
+        items.push(task ? { text: task[2], checked: task[1].toLowerCase() === 'x' } : { text: match[2] });
+        index += 1;
+      }
+      const listItems = items.map((item, itemIndex) => <li className={item.checked !== undefined ? 'preview-task' : undefined} key={itemIndex}>{item.checked !== undefined ? <label><input type="checkbox" checked={item.checked} disabled readOnly />{renderMarkdownInline(item.text)}</label> : renderMarkdownInline(item.text)}</li>);
+      blocks.push(ordered ? <ol key={`list-${index}`}>{listItems}</ol> : <ul key={`list-${index}`}>{listItems}</ul>);
+      continue;
+    }
+    if (/^###\s+/.test(line)) blocks.push(<h4 key={index}>{renderMarkdownInline(line.replace(/^###\s+/, ''))}</h4>);
+    else if (/^##\s+/.test(line)) blocks.push(<h3 key={index}>{renderMarkdownInline(line.replace(/^##\s+/, ''))}</h3>);
+    else if (/^#\s+/.test(line)) blocks.push(<h2 key={index}>{renderMarkdownInline(line.replace(/^#\s+/, ''))}</h2>);
+    else if (/^---+$/.test(line.trim())) blocks.push(<hr key={index} />);
+    else if (/^>\s?/.test(line)) blocks.push(<blockquote key={index}>{renderMarkdownInline(line.replace(/^>\s?/, ''))}</blockquote>);
+    else blocks.push(<p key={index}>{renderMarkdownInline(line)}</p>);
+    index += 1;
+  }
+  return <section className="document-preview" aria-labelledby="document-preview-title"><h2 id="document-preview-title" className="sr-only">Vista previa del documento</h2>{blocks}</section>;
 }
 function DocumentOutline({ content, onJump }: { content: string; onJump: (heading: string) => void }) {
   const headings = content.split('\n').filter((line) => /^#{1,3}\s+/.test(line)).map((line) => ({ depth: line.match(/^#+/)?.[0].length ?? 1, text: line.replace(/^#+\s+/, '') }));
@@ -1275,13 +1331,14 @@ function DocumentEditor({ project, onBack, onChange, onToast, onCreateDerived }:
   const minutes = Math.max(1, Math.ceil(words / 200));
   return <WorkspaceFrame project={project} onBack={onBack} onExport={(format) => { downloadProject(project, format); onToast('Documento descargado'); }}>
     <div className="specialized-heading"><div><span className="section-kicker">Editor de documento multipágina</span><h1>{project.name}</h1><p>Escribe, estructura, diseña y organiza como en un procesador de texto, sin perder el contenido editable.</p></div><div className="heading-actions"><button className="secondary-button" onClick={() => fileInputRef.current?.click()}><Icon name="folder" size={15} /> Importar</button><button className="secondary-button" onClick={() => addPage('report')}><Icon name="plus" size={15} /> Plantilla</button><button className="secondary-button" onClick={() => onCreateDerived(project, 'presentation')}><Icon name="grid" size={15} /> A presentación</button></div></div>
-    <div className="document-pages-bar"><div className="document-page-tabs">{pages.map((page, index) => <button key={page.id} className={index === activePageIndex ? 'is-active' : ''} onClick={() => setActivePageIndex(index)}><span>{index + 1}</span>{page.title}</button>)}</div><button className="document-page-add" onClick={() => addPage()}><Icon name="plus" size={14} /> Página</button></div>
+    <nav className="document-pages-bar" aria-label="Páginas del documento"><div className="document-page-tabs">{pages.map((page, index) => <button key={page.id} className={index === activePageIndex ? 'is-active' : ''} aria-current={index === activePageIndex ? 'page' : undefined} aria-label={`Página ${index + 1}: ${page.title || 'Sin título'}`} onClick={() => setActivePageIndex(index)}><span>{index + 1}</span>{page.title}</button>)}</div><button className="document-page-add" onClick={() => addPage()} aria-label="Añadir página"><Icon name="plus" size={14} /> Página</button></nav>
     <div className="document-page-controls"><input value={activePage.title} onChange={(event) => renamePage(event.target.value)} aria-label="Nombre de la página" /><button onClick={duplicatePage}>Duplicar</button><button onClick={() => addPage('meeting')}>Reunión</button><button className="document-danger" onClick={removePage}>Eliminar</button></div>
     <div className="document-workspace">
-      <div className="document-toolbar" aria-label="Herramientas de formato"><button onClick={() => insertSnippet('# Título')} title="Título"><strong>H1</strong><span>Título</span></button><button onClick={() => insertSnippet('## Sección')} title="Sección"><strong>H2</strong><span>Sección</span></button><button onClick={() => wrapSelection('**', '**', 'texto en negrita')} title="Negrita"><strong>B</strong><span>Negrita</span></button><button onClick={() => wrapSelection('*', '*', 'texto destacado')} title="Cursiva"><strong>I</strong><span>Cursiva</span></button><button onClick={() => wrapSelection('==', '==', 'texto resaltado')} title="Resaltar"><strong>▰</strong><span>Resaltar</span></button><button onClick={() => insertSnippet('- Elemento')} title="Lista"><Icon name="checklist" size={15} /><span>Lista</span></button><button onClick={() => insertSnippet('1. Paso')} title="Lista numerada"><strong>1.</strong><span>Pasos</span></button><button onClick={() => insertSnippet('- [ ] Nueva tarea')} title="Tarea"><Icon name="checklist" size={15} /><span>Tarea</span></button><button onClick={() => insertSnippet('| Columna 1 | Columna 2 |\n| --- | --- |\n| Dato | Dato |')} title="Tabla"><strong>▦</strong><span>Tabla</span></button><button onClick={() => insertSnippet('\n---\n')} title="Separador"><strong>—</strong><span>Separador</span></button><span className="document-toolbar-spacer" /><button onClick={() => setFindOpen((open) => !open)} title="Buscar"><Icon name="search" size={14} /><span>Buscar</span></button><button onClick={() => setOutlineOpen((open) => !open)} title="Esquema"><Icon name="command" size={14} /><span>Esquema</span></button><button onClick={() => setPreviewOpen((open) => !open)} title="Vista previa"><Icon name="grid" size={14} /><span>{previewOpen ? 'Editar' : 'Vista'}</span></button><button onClick={copyDocument} title="Copiar"><Icon name="copy" size={14} /><span>Copiar</span></button><button className="document-clear" onClick={clearDocument} title="Limpiar"><Icon name="trash" size={14} /><span>Limpiar</span></button></div>
+      <p id="document-toolbar-help" className="document-toolbar-help">En pantallas pequeñas, desliza horizontalmente para ver todas las herramientas.</p>
+      <div className="document-toolbar" role="toolbar" aria-label="Formato y herramientas del documento" aria-describedby="document-toolbar-help"><button onClick={() => insertSnippet('# Título')} title="Título" aria-label="Insertar título principal"><strong>H1</strong><span>Título</span></button><button onClick={() => insertSnippet('## Sección')} title="Sección" aria-label="Insertar título de sección"><strong>H2</strong><span>Sección</span></button><button onClick={() => wrapSelection('**', '**', 'texto en negrita')} title="Negrita" aria-label="Aplicar negrita"><strong>B</strong><span>Negrita</span></button><button onClick={() => wrapSelection('*', '*', 'texto destacado')} title="Cursiva" aria-label="Aplicar cursiva"><strong>I</strong><span>Cursiva</span></button><button onClick={() => wrapSelection('==', '==', 'texto resaltado')} title="Resaltar" aria-label="Resaltar texto"><strong>▰</strong><span>Resaltar</span></button><button onClick={() => insertSnippet('- Elemento')} title="Lista" aria-label="Insertar elemento de lista"><Icon name="checklist" size={15} /><span>Lista</span></button><button onClick={() => insertSnippet('1. Paso')} title="Lista numerada" aria-label="Insertar paso numerado"><strong>1.</strong><span>Pasos</span></button><button onClick={() => insertSnippet('- [ ] Nueva tarea')} title="Tarea" aria-label="Insertar tarea"><Icon name="checklist" size={15} /><span>Tarea</span></button><button onClick={() => insertSnippet('| Columna 1 | Columna 2 |\n| --- | --- |\n| Dato | Dato |')} title="Tabla" aria-label="Insertar tabla"><strong>▦</strong><span>Tabla</span></button><button onClick={() => insertSnippet('\n---\n')} title="Separador" aria-label="Insertar separador"><strong>—</strong><span>Separador</span></button><span className="document-toolbar-spacer" /><button onClick={() => setFindOpen((open) => !open)} title="Buscar" aria-label="Buscar y reemplazar" aria-pressed={findOpen}><Icon name="search" size={14} /><span>Buscar</span></button><button onClick={() => setOutlineOpen((open) => !open)} title="Esquema" aria-label="Mostrar u ocultar esquema" aria-pressed={outlineOpen}><Icon name="command" size={14} /><span>Esquema</span></button><button onClick={() => setPreviewOpen((open) => !open)} title="Vista previa" aria-label={previewOpen ? 'Cerrar vista previa' : 'Abrir vista previa'} aria-pressed={previewOpen}><Icon name="grid" size={14} /><span>{previewOpen ? 'Editar' : 'Vista'}</span></button><button onClick={copyDocument} title="Copiar" aria-label="Copiar contenido de la página"><Icon name="copy" size={14} /><span>Copiar</span></button><button className="document-clear" onClick={clearDocument} title="Limpiar" aria-label="Limpiar contenido de la página"><Icon name="trash" size={14} /><span>Limpiar</span></button></div>
       {findOpen && <div className="document-findbar"><label>Buscar<input value={findTerm} onChange={(event) => setFindTerm(event.target.value)} placeholder="Palabra o frase" /></label><label>Reemplazar<input value={replaceTerm} onChange={(event) => setReplaceTerm(event.target.value)} placeholder="Nuevo texto" /></label><button className="secondary-button" onClick={replaceAll}>Reemplazar todo</button><span>{findTerm ? `${content.split(findTerm).length - 1} coincidencias` : 'Escribe para buscar'}</span></div>}
       <input ref={fileInputRef} type="file" accept=".txt,.md,text/plain,text/markdown" hidden onChange={importTextFile} />
-      <div className={`document-layout ${outlineOpen ? '' : 'outline-closed'} ${previewOpen ? 'preview-open' : ''}`}>{outlineOpen && <DocumentOutline content={content} onJump={jumpToHeading} />}<textarea ref={textareaRef} className="document-textarea" value={content} onChange={(event) => updateContent(event.target.value)} spellCheck aria-label="Contenido de la página" />{previewOpen && <MarkdownPreview content={content} />}</div>
+      <div className={`document-layout ${outlineOpen ? '' : 'outline-closed'} ${previewOpen ? 'preview-open' : ''}`}>{outlineOpen && <DocumentOutline content={content} onJump={jumpToHeading} />}<textarea ref={textareaRef} className="document-textarea" value={content} onChange={(event) => updateContent(event.target.value)} spellCheck aria-label={`Contenido de ${activePage?.title || `página ${activePageIndex + 1}`}`} />{previewOpen && <MarkdownPreview content={content} />}</div>
     </div>
     <div className="specialized-foot"><span>Página {activePageIndex + 1} de {pages.length} · {words} palabras · {chars} caracteres · {minutes} min · {headings} títulos</span><span>guardado local automático · Markdown compatible</span></div>
   </WorkspaceFrame>;
@@ -1295,30 +1352,56 @@ function DiagramSlidePreview({ project }: { project: Project }) {
 function PresentationEditor({ project, allProjects, onBack, onChange, onToast }: { project: Project; allProjects: Project[]; onBack: () => void; onChange: (project: Project) => void; onToast: (message: string) => void }) {
   const slides = project.data?.slides ?? [];
   const diagramProjects = allProjects.filter((item) => item.id !== project.id && item.type !== 'presentation');
+  const diagramProjectIds = diagramProjects.map((item) => item.id).join('\u0000');
   const [active, setActive] = useState(0);
+  const slideButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingSlideFocus = useRef('');
   const slide = slides[active] ?? slides[0];
   useEffect(() => {
-    const syncedSlides = syncPresentationSlides(slides, diagramProjects);
-    const changed = syncedSlides.length !== slides.length || syncedSlides.some((item, index) => item.id !== slides[index]?.id);
+    const syncedSlides = mergePresentationSlides(slides, presentationSlidesFor(diagramProjects));
+    const changed = syncedSlides.length !== slides.length || syncedSlides.some((item, index) => item.id !== slides[index]?.id || item.diagramProjectId !== slides[index]?.diagramProjectId);
     if (changed) onChange({ ...project, data: { ...project.data, slides: syncedSlides } });
-  }, [project.id]);
+  }, [project.id, diagramProjectIds]);
+  useEffect(() => {
+    const slideId = pendingSlideFocus.current;
+    if (!slideId) return;
+    const frame = window.requestAnimationFrame(() => { slideButtonRefs.current[slideId]?.focus(); pendingSlideFocus.current = ''; });
+    return () => window.cancelAnimationFrame(frame);
+  }, [slides]);
   const update = (patch: Partial<Slide>) => slide && onChange({ ...project, data: { ...project.data, slides: slides.map((item, index) => index === active ? { ...item, ...patch } : item) } });
   const add = () => { const next = { id: `slide-${Date.now()}`, title: 'Nueva diapositiva', body: 'Añade el contenido de esta diapositiva.' }; onChange({ ...project, data: { ...project.data, slides: [...slides, next] } }); setActive(slides.length); onToast('Diapositiva añadida'); };
   const duplicate = () => { if (!slide) return; const copy = { ...slide, id: `slide-${Date.now()}`, title: `${slide.title || 'Diapositiva'} · copia`, diagramProjectId: undefined }; const next = [...slides.slice(0, active + 1), copy, ...slides.slice(active + 1)]; onChange({ ...project, data: { ...project.data, slides: next } }); setActive(active + 1); onToast('Diapositiva duplicada'); };
   const moveSlide = (direction: -1 | 1) => { const target = active + direction; if (target < 0 || target >= slides.length) return; const next = [...slides]; [next[active], next[target]] = [next[target], next[active]]; onChange({ ...project, data: { ...project.data, slides: next } }); setActive(target); };
-  const remove = () => { if (slides.length <= 1) return; const next = slides.filter((_, index) => index !== active); onChange({ ...project, data: { ...project.data, slides: next } }); setActive(Math.max(0, active - 1)); };
+  const remove = () => { if (slides.length <= 1) return; const next = slides.filter((_, index) => index !== active); const nextIndex = Math.max(0, active - 1); pendingSlideFocus.current = next[nextIndex]?.id ?? ''; onChange({ ...project, data: { ...project.data, slides: next } }); setActive(nextIndex); };
   const refreshDiagrams = () => {
-    const syncedSlides = syncPresentationSlides(slides, diagramProjects);
+    const syncedSlides = mergePresentationSlides(slides, presentationSlidesFor(diagramProjects));
     onChange({ ...project, data: { ...project.data, slides: syncedSlides } });
     setActive(Math.min(active, Math.max(0, syncedSlides.length - 1)));
     onToast(`${diagramProjects.length} diagramas incluidos en la presentación`);
   };
   const linkedProject = slide?.diagramProjectId ? allProjects.find((item) => item.id === slide.diagramProjectId) : undefined;
-  return <WorkspaceFrame project={project} onBack={onBack} onExport={(format) => { downloadProject(project, format); onToast('Presentación descargada'); }}><div className="specialized-heading"><div><span className="section-kicker">Editor de presentación</span><h1>{project.name}</h1><p>Construye la narrativa y presenta todos los diagramas de tu espacio.</p></div><div className="heading-actions"><button className="secondary-button" onClick={refreshDiagrams}><Icon name="grid" size={15} /> Actualizar diagramas</button><button className="secondary-button" onClick={duplicate} disabled={!slide}><Icon name="copy" size={15} /> Duplicar diapositiva</button></div></div><div className="presentation-workspace"><aside className="slide-list"><div className="slide-list-heading"><span>Diapositivas</span><small>{diagramProjects.length} diagramas</small></div>{slides.map((item, index) => <button className={`slide-thumb ${index === active ? 'is-active' : ''} ${item.diagramProjectId ? 'is-diagram' : ''}`} key={item.id} onClick={() => setActive(index)}><span>{index + 1}</span><strong>{item.title || 'Sin título'}</strong>{item.diagramProjectId && <em>Diagrama</em>}</button>)}<button className="add-slide" onClick={add}><Icon name="plus" size={14} /> Añadir diapositiva</button></aside><section className="slide-editor">{slide && <><div className="slide-editor-toolbar"><span>{linkedProject ? 'Diagrama incluido' : 'Contenido editable'}</span><span>{active + 1} / {slides.length}</span><div className="slide-quick-actions"><button onClick={() => moveSlide(-1)} disabled={active === 0} title="Mover arriba">↑</button><button onClick={() => moveSlide(1)} disabled={active === slides.length - 1} title="Mover abajo">↓</button></div></div>{linkedProject && <DiagramSlidePreview project={linkedProject} />}<input className="slide-title-input" value={slide.title} onChange={(event) => update({ title: event.target.value })} placeholder="Título de la diapositiva" /><label className="slide-diagram-picker">Vincular diagrama<select value={slide.diagramProjectId ?? ''} onChange={(event) => update({ diagramProjectId: event.target.value || undefined })}><option value="">Sin diagrama</option>{diagramProjects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><textarea className="slide-body-input" value={slide.body} onChange={(event) => update({ body: event.target.value })} placeholder="Contenido, notas o instrucciones" /><button className="delete-slide" onClick={remove} disabled={slides.length <= 1}><Icon name="trash" size={14} /> Eliminar diapositiva</button></>}</section></div></WorkspaceFrame>;
+  return <WorkspaceFrame project={project} onBack={onBack} onExport={(format) => { downloadProject(project, format); onToast('Presentación descargada'); }}><div className="specialized-heading"><div><span className="section-kicker">Editor de presentación</span><h1>{project.name}</h1><p>Construye la narrativa y presenta todos los diagramas de tu espacio.</p></div><div className="heading-actions"><button className="secondary-button" onClick={refreshDiagrams}><Icon name="grid" size={15} /> Actualizar diagramas</button><button className="secondary-button" onClick={duplicate} disabled={!slide}><Icon name="copy" size={15} /> Duplicar diapositiva</button></div></div><div className="presentation-workspace"><aside className="slide-list" aria-label="Lista de diapositivas"><div className="slide-list-heading" role="heading" aria-level={2}><span>Diapositivas</span><small>{diagramProjects.length} diagramas</small></div>{slides.map((item, index) => <button ref={(element) => { slideButtonRefs.current[item.id] = element; }} className={`slide-thumb ${index === active ? 'is-active' : ''} ${item.diagramProjectId ? 'is-diagram' : ''}`} key={item.id} aria-current={index === active ? 'page' : undefined} aria-label={`Diapositiva ${index + 1}: ${item.title || 'Sin título'}${item.diagramProjectId ? ', diagrama vinculado' : ''}`} onClick={() => setActive(index)}><span>{index + 1}</span><strong>{item.title || 'Sin título'}</strong>{item.diagramProjectId && <em>Diagrama</em>}</button>)}<button className="add-slide" onClick={add}><Icon name="plus" size={14} /> Añadir diapositiva</button></aside><section className="slide-editor" aria-label="Editor de diapositiva">{slide && <><h2 className="sr-only">{slide.title || `Diapositiva ${active + 1} sin título`}</h2><div className="slide-editor-toolbar"><span role="status" aria-live="polite">{linkedProject ? 'Diagrama incluido' : 'Contenido editable'}</span><span aria-label={`Diapositiva ${active + 1} de ${slides.length}`}>{active + 1} / {slides.length}</span><div className="slide-quick-actions"><button onClick={() => moveSlide(-1)} disabled={active === 0} aria-label="Mover diapositiva arriba" title="Mover arriba">↑</button><button onClick={() => moveSlide(1)} disabled={active === slides.length - 1} aria-label="Mover diapositiva abajo" title="Mover abajo">↓</button></div></div>{linkedProject && <DiagramSlidePreview project={linkedProject} />}<input className="slide-title-input" value={slide.title} onChange={(event) => update({ title: event.target.value })} placeholder="Título de la diapositiva" aria-label="Título de la diapositiva" /><label className="slide-diagram-picker">Vincular diagrama<select aria-label="Vincular diagrama a esta diapositiva" value={slide.diagramProjectId ?? ''} onChange={(event) => update({ diagramProjectId: event.target.value || undefined })}><option value="">Sin diagrama</option>{diagramProjects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><textarea className="slide-body-input" value={slide.body} onChange={(event) => update({ body: event.target.value })} placeholder="Contenido, notas o instrucciones" aria-label={`Contenido de ${slide.title || `diapositiva ${active + 1}`}`} /><button className="delete-slide" onClick={remove} disabled={slides.length <= 1} aria-label={`Eliminar diapositiva ${slide.title || active + 1}`}><Icon name="trash" size={14} /> Eliminar diapositiva</button></>}</section></div></WorkspaceFrame>;
 }
 
 function BoardEditor({ project, onBack, onChange, onToast }: { project: Project; onBack: () => void; onChange: (project: Project) => void; onToast: (message: string) => void }) {
   const columns = project.data?.board ?? [];
+  const [cardSearch, setCardSearch] = useState('');
+  const matchingCardCount = columns.reduce((count, column) => count + filterBoardCards(column.cards, cardSearch).length, 0);
+  const deleteButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const addButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCardFocus = useRef<{ columnId: string; cardId?: string } | null>(null);
+  useEffect(() => {
+    const pending = pendingCardFocus.current;
+    if (!pending) return;
+    const frame = window.requestAnimationFrame(() => {
+      const cardButton = pending.cardId ? deleteButtonRefs.current.get(pending.cardId) : undefined;
+      const addButton = addButtonRefs.current.get(pending.columnId);
+      (cardButton && !cardButton.disabled ? cardButton : addButton && !addButton.disabled ? addButton : searchInputRef.current)?.focus();
+      pendingCardFocus.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [columns, cardSearch]);
   const save = (board: BoardColumn[]) => onChange({ ...project, data: { ...project.data, board } });
   const addColumn = () => save([...columns, { id: createLocalId('column'), title: `Etapa ${columns.length + 1}`, cards: [] }]);
   const updateColumn = (id: string, patch: Partial<BoardColumn>) => save(columns.map((column) => column.id === id ? { ...column, ...patch } : column));
@@ -1326,21 +1409,34 @@ function BoardEditor({ project, onBack, onChange, onToast }: { project: Project;
     const column = columns.find((item) => item.id === columnId);
     if (!column) return;
     if (column.wipLimit !== undefined && column.cards.length >= column.wipLimit) { onToast('Límite WIP alcanzado; mueve una tarjeta o aumenta el límite.'); return; }
-    save(columns.map((item) => item.id === columnId ? { ...item, cards: [...item.cards, { id: createLocalId('card'), title: 'Nueva tarjeta', detail: 'Describe el trabajo' }] } : item));
+    const card = { id: createLocalId('card'), title: 'Nueva tarjeta', detail: 'Describe el trabajo' };
+    pendingCardFocus.current = { columnId, cardId: card.id };
+    save(columns.map((item) => item.id === columnId ? { ...item, cards: [...item.cards, card] } : item));
   };
   const updateCard = (columnId: string, cardId: string, patch: Partial<BoardCard>) => save(columns.map((column) => column.id === columnId ? { ...column, cards: column.cards.map((card) => card.id === cardId ? { ...card, ...patch } : card) } : column));
   const moveCardTo = (cardId: string, targetId: string) => {
     const result = moveBoardCard(columns, cardId, targetId);
     if (result.reason === 'wip-limit') { onToast('La etapa destino alcanzó su límite WIP.'); return; }
-    if (result.moved) { save(result.columns); onToast('Tarjeta movida a la etapa seleccionada.'); }
+    if (result.moved) { pendingCardFocus.current = { columnId: targetId, cardId }; save(result.columns); onToast('Tarjeta movida a la etapa seleccionada.'); }
   };
   const duplicateCard = (columnId: string, card: BoardCard) => {
     const column = columns.find((item) => item.id === columnId);
     if (!column) return;
     if (column.wipLimit !== undefined && column.cards.length >= column.wipLimit) { onToast('Límite WIP alcanzado; no se duplicó la tarjeta.'); return; }
-    updateColumn(columnId, { cards: [...column.cards, { ...card, id: createLocalId('card'), title: `${card.title} · copia` }] });
+    const copy = { ...card, id: createLocalId('card'), title: `${card.title} · copia` };
+    pendingCardFocus.current = { columnId, cardId: copy.id };
+    updateColumn(columnId, { cards: [...column.cards, copy] });
   };
-  const removeCard = (columnId: string, cardId: string) => updateColumn(columnId, { cards: columns.find((item) => item.id === columnId)?.cards.filter((card) => card.id !== cardId) ?? [] });
+  const removeCard = (columnId: string, cardId: string) => {
+    const column = columns.find((item) => item.id === columnId);
+    if (!column) return;
+    const cardIndex = column.cards.findIndex((card) => card.id === cardId);
+    const remainingCards = column.cards.filter((card) => card.id !== cardId);
+    const visibleCards = filterBoardCards(remainingCards, cardSearch);
+    const nextCard = visibleCards[Math.min(Math.max(0, cardIndex), visibleCards.length - 1)];
+    pendingCardFocus.current = { columnId, cardId: nextCard?.id };
+    updateColumn(columnId, { cards: remainingCards });
+  };
   const removeColumn = (columnId: string) => {
     const column = columns.find((item) => item.id === columnId);
     if (!column || columns.length <= 1) return;
@@ -1349,25 +1445,45 @@ function BoardEditor({ project, onBack, onChange, onToast }: { project: Project;
   };
   return <WorkspaceFrame project={project} onBack={onBack} onExport={(format) => { downloadProject(project, format); onToast('Tablero descargado'); }}>
     <div className="specialized-heading"><div><span className="section-kicker">Tablero de trabajo</span><h1>{project.name}</h1><p>Organiza etapas, límites de trabajo y tarjetas.</p></div><div className="heading-actions"><button className="secondary-button" onClick={addColumn}><Icon name="plus" size={15} /> Añadir etapa</button><button className="secondary-button" onClick={() => addCard(columns[0]?.id ?? '')} disabled={!columns.length}><Icon name="plus" size={15} /> Nueva tarjeta</button></div></div>
-    <div className="board-workspace">{columns.map((column, columnIndex) => <section className="board-column" key={column.id} aria-label={`Etapa ${column.title}`}>
-      <header className="board-column-head"><input aria-label={`Nombre de etapa ${columnIndex + 1}`} value={column.title} onChange={(event) => updateColumn(column.id, { title: event.target.value })} /><span>{column.cards.length}{column.wipLimit !== undefined ? ` / ${column.wipLimit}` : ''}</span><label className="board-wip-label">WIP<input aria-label={`Límite WIP de ${column.title}`} type="number" min="1" max="999" value={column.wipLimit ?? ''} placeholder="∞" onChange={(event) => { const value = event.target.value === '' ? undefined : Math.max(1, Number(event.target.value)); updateColumn(column.id, { wipLimit: value }); }} /></label><div className="board-column-actions"><button onClick={() => save(reorderBoardColumn(columns, columnIndex, -1))} disabled={columnIndex === 0} aria-label={`Mover ${column.title} a la izquierda`}>←</button><button onClick={() => save(reorderBoardColumn(columns, columnIndex, 1))} disabled={columnIndex === columns.length - 1} aria-label={`Mover ${column.title} a la derecha`}>→</button><button className="danger-action" onClick={() => removeColumn(column.id)} disabled={columns.length <= 1 || Boolean(column.cards.length)} aria-label={`Eliminar etapa ${column.title}`} title={column.cards.length ? 'Vacía la etapa antes de eliminarla' : 'Eliminar etapa'}><Icon name="trash" size={13} /></button></div></header>
-      {column.cards.map((card) => <article className="board-card" key={card.id}><input aria-label="Título de tarjeta" value={card.title} onChange={(event) => updateCard(column.id, card.id, { title: event.target.value })} /><textarea aria-label="Detalle de tarjeta" value={card.detail} onChange={(event) => updateCard(column.id, card.id, { detail: event.target.value })} rows={2} /><label className="board-move-label">Mover a<select aria-label={`Mover ${card.title} a etapa`} value={column.id} onChange={(event) => moveCardTo(card.id, event.target.value)}>{columns.map((target) => <option key={target.id} value={target.id}>{target.title}</option>)}</select></label><div className="card-actions"><button onClick={() => duplicateCard(column.id, card)} title="Duplicar tarjeta" aria-label="Duplicar tarjeta"><Icon name="copy" size={13} /></button><button className="danger-action" onClick={() => removeCard(column.id, card.id)} title="Eliminar tarjeta" aria-label="Eliminar tarjeta"><Icon name="trash" size={13} /></button></div></article>)}
-      <button className="add-card" onClick={() => addCard(column.id)} disabled={column.wipLimit !== undefined && column.cards.length >= column.wipLimit}><Icon name="plus" size={14} /> Añadir tarjeta</button>
-    </section>)}</div>
+    <div className="board-filter-row"><label className="board-search"><Icon name="search" size={15} /><input ref={searchInputRef} type="search" value={cardSearch} onChange={(event) => setCardSearch(event.target.value)} aria-label="Buscar tarjetas por título o detalle" placeholder="Buscar tarjetas…" /></label><span role="status" aria-live="polite">{matchingCardCount} de {columns.reduce((count, column) => count + column.cards.length, 0)} tarjetas</span></div>
+    <p id="board-scroll-hint" className="specialized-scroll-hint">En móvil, desliza horizontalmente para recorrer las etapas.</p>
+    <div className="board-workspace" role="region" aria-label="Columnas del tablero" aria-describedby="board-scroll-hint" tabIndex={0}>{columns.map((column, columnIndex) => {
+      const visibleCards = filterBoardCards(column.cards, cardSearch);
+      const exceedsWip = column.wipLimit !== undefined && column.cards.length > column.wipLimit;
+      return <section className={`board-column ${exceedsWip ? 'is-over-wip' : ''}`} key={column.id} aria-labelledby={`board-column-title-${columnIndex}`}>
+        <h2 id={`board-column-title-${columnIndex}`} className="sr-only">{column.title || `Etapa ${columnIndex + 1}`}</h2>
+        <header className="board-column-head"><input aria-label={`Nombre de etapa ${columnIndex + 1}`} value={column.title} onChange={(event) => updateColumn(column.id, { title: event.target.value })} /><span aria-label={`${column.cards.length} tarjetas${column.wipLimit !== undefined ? ` de un límite de ${column.wipLimit}` : ''}`}>{column.cards.length}{column.wipLimit !== undefined ? ` / ${column.wipLimit}` : ''}</span>{exceedsWip && <small className="board-wip-warning" role="status">Excede el límite</small>}<label className="board-wip-label">WIP<input aria-label={`Límite WIP de ${column.title || `etapa ${columnIndex + 1}`}`} type="number" min="1" max="999" value={column.wipLimit ?? ''} placeholder="∞" onChange={(event) => { const value = event.target.value === '' ? undefined : Math.max(1, Number(event.target.value)); if (value !== undefined && value < column.cards.length) { onToast(`El límite WIP no puede ser menor que las ${column.cards.length} tarjetas actuales.`); return; } updateColumn(column.id, { wipLimit: value }); }} /></label><div className="board-column-actions"><button onClick={() => save(reorderBoardColumn(columns, columnIndex, -1))} disabled={columnIndex === 0} aria-label={`Mover ${column.title || `etapa ${columnIndex + 1}`} a la izquierda`}>←</button><button onClick={() => save(reorderBoardColumn(columns, columnIndex, 1))} disabled={columnIndex === columns.length - 1} aria-label={`Mover ${column.title || `etapa ${columnIndex + 1}`} a la derecha`}>→</button><button className="danger-action" onClick={() => removeColumn(column.id)} disabled={columns.length <= 1 || Boolean(column.cards.length)} aria-label={`Eliminar etapa ${column.title || columnIndex + 1}`} title={column.cards.length ? 'Vacía la etapa antes de eliminarla' : 'Eliminar etapa'}><Icon name="trash" size={13} /></button></div></header>
+        {visibleCards.map((card, cardIndex) => <article className="board-card" key={card.id}><input aria-label={`Título de tarjeta ${card.title || cardIndex + 1} en ${column.title}`} value={card.title} onChange={(event) => updateCard(column.id, card.id, { title: event.target.value })} /><textarea aria-label={`Detalle de tarjeta ${card.title || cardIndex + 1} en ${column.title}`} value={card.detail} onChange={(event) => updateCard(column.id, card.id, { detail: event.target.value })} rows={2} /><label className="board-move-label">Mover a<select aria-label={`Mover ${card.title || `tarjeta ${cardIndex + 1}`} a etapa`} value={column.id} onChange={(event) => moveCardTo(card.id, event.target.value)}>{columns.map((target) => { const full = target.id !== column.id && target.wipLimit !== undefined && target.cards.length >= target.wipLimit; return <option key={target.id} value={target.id} disabled={full}>{target.title || 'Etapa sin nombre'}{full ? ' (límite WIP alcanzado)' : ''}</option>; })}</select></label><div className="card-actions"><button onClick={() => duplicateCard(column.id, card)} title="Duplicar tarjeta" aria-label={`Duplicar tarjeta ${card.title || cardIndex + 1}`}><Icon name="copy" size={13} /></button><button ref={(element) => { if (element) deleteButtonRefs.current.set(card.id, element); else deleteButtonRefs.current.delete(card.id); }} className="danger-action" onClick={() => removeCard(column.id, card.id)} title="Eliminar tarjeta" aria-label={`Eliminar tarjeta ${card.title || cardIndex + 1}`}><Icon name="trash" size={13} /></button></div></article>)}
+        {cardSearch.trim() && visibleCards.length === 0 && <p className="board-column-empty">Sin coincidencias en esta etapa.</p>}
+        <button ref={(element) => { if (element) addButtonRefs.current.set(column.id, element); else addButtonRefs.current.delete(column.id); }} className="add-card" onClick={() => addCard(column.id)} disabled={column.wipLimit !== undefined && column.cards.length >= column.wipLimit}><Icon name="plus" size={14} /> Añadir tarjeta</button>
+      </section>;
+    })}</div>
   </WorkspaceFrame>;
 }
 
 function TimelineEditor({ project, onBack, onChange, onToast }: { project: Project; onBack: () => void; onChange: (project: Project) => void; onToast: (message: string) => void }) {
   const items = project.data?.timeline ?? [];
+  const titleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const focusPhaseId = useRef('');
+  useEffect(() => {
+    const normalized = normalizeTimelineDependencies(items);
+    if (JSON.stringify(normalized) !== JSON.stringify(items)) onChange({ ...project, data: { ...project.data, timeline: normalized } });
+  }, [project.id]);
+  useEffect(() => {
+    const phaseId = focusPhaseId.current;
+    if (!phaseId) return;
+    const frame = window.requestAnimationFrame(() => { titleInputRefs.current[phaseId]?.focus(); focusPhaseId.current = ''; });
+    return () => window.cancelAnimationFrame(frame);
+  }, [items]);
   const update = (id: string, patch: Partial<TimelineItem>) => onChange({ ...project, data: { ...project.data, timeline: items.map((item) => item.id === id ? { ...item, ...patch } : item) } });
-  const add = () => { const next = { id: createLocalId('phase'), title: 'Nueva fase', date: '', duration: '', detail: 'Define el resultado de esta fase.', dependsOn: [] as string[] }; onChange({ ...project, data: { ...project.data, timeline: [...items, next] } }); onToast('Fase añadida'); };
-  const duplicate = (item: TimelineItem) => { const copy = { ...item, id: createLocalId('phase'), title: `${item.title} · copia`, dependsOn: [] }; onChange({ ...project, data: { ...project.data, timeline: [...items, copy] } }); onToast('Fase duplicada sin copiar dependencias'); };
+  const add = () => { const next = { id: createLocalId('phase'), title: 'Nueva fase', date: '', duration: '', detail: 'Define el resultado de esta fase.', dependsOn: [] as string[] }; focusPhaseId.current = next.id; onChange({ ...project, data: { ...project.data, timeline: [...items, next] } }); onToast('Fase añadida'); };
+  const duplicate = (item: TimelineItem) => { const copy = { ...item, id: createLocalId('phase'), title: `${item.title} · copia`, dependsOn: [] }; focusPhaseId.current = copy.id; onChange({ ...project, data: { ...project.data, timeline: [...items, copy] } }); onToast('Fase duplicada sin copiar dependencias'); };
   const move = (index: number, direction: -1 | 1) => { const target = index + direction; if (target < 0 || target >= items.length) return; const next = [...items]; [next[index], next[target]] = [next[target], next[index]]; onChange({ ...project, data: { ...project.data, timeline: next } }); };
   const togglePhaseDependency = (id: string, targetId: string) => { const next = toggleDependency(items, id, targetId); if (next === items) { onToast('Esa dependencia crearía un ciclo; no se aplicó.'); return; } onChange({ ...project, data: { ...project.data, timeline: next } }); };
-  const remove = (id: string) => { if (items.length <= 1) return; const next = items.filter((item) => item.id !== id).map((item) => ({ ...item, dependsOn: item.dependsOn?.filter((dependencyId) => dependencyId !== id) })); onChange({ ...project, data: { ...project.data, timeline: next } }); onToast('Fase eliminada y dependencias entrantes limpiadas'); };
+  const remove = (id: string) => { if (items.length <= 1) return; const index = items.findIndex((item) => item.id === id); const next = items.filter((item) => item.id !== id).map((item) => ({ ...item, dependsOn: item.dependsOn?.filter((dependencyId) => dependencyId !== id) })); focusPhaseId.current = next[Math.max(0, index - 1)]?.id ?? ''; onChange({ ...project, data: { ...project.data, timeline: next } }); onToast('Fase eliminada y dependencias entrantes limpiadas'); };
   return <WorkspaceFrame project={project} onBack={onBack} onExport={(format) => { downloadProject(project, format); onToast('Cronograma descargado'); }}>
     <div className="specialized-heading"><div><span className="section-kicker">Cronograma</span><h1>{project.name}</h1><p>Planifica fechas, duración, dependencias y entregables.</p></div><button className="secondary-button" onClick={add}><Icon name="plus" size={15} /> Añadir fase</button></div>
-    <div className="timeline-workspace">{items.map((item, index) => <article className="timeline-item" key={item.id}><span className="timeline-index">{index + 1}</span><div><input className="timeline-date" aria-label={`Fecha de ${item.title}`} value={item.date} placeholder="Fecha o AAAA-MM-DD" onChange={(event) => update(item.id, { date: event.target.value })} /><input className="timeline-title" aria-label="Nombre de fase" value={item.title} onChange={(event) => update(item.id, { title: event.target.value })} /><label className="timeline-duration">Duración<input aria-label={`Duración de ${item.title}`} value={item.duration ?? ''} placeholder="p. ej. 2 semanas" onChange={(event) => update(item.id, { duration: event.target.value })} /></label><textarea aria-label={`Entregable de ${item.title}`} value={item.detail} onChange={(event) => update(item.id, { detail: event.target.value })} rows={2} /><fieldset className="timeline-dependencies"><legend>Depende de</legend>{items.filter((candidate) => candidate.id !== item.id).map((candidate) => <label key={candidate.id}><input type="checkbox" checked={item.dependsOn?.includes(candidate.id) ?? false} onChange={() => togglePhaseDependency(item.id, candidate.id)} />{candidate.title}</label>)}</fieldset><div className="timeline-actions"><button onClick={() => move(index, -1)} disabled={index === 0} title="Subir fase"><Icon name="back" size={14} /> Subir</button><button onClick={() => move(index, 1)} disabled={index === items.length - 1} title="Bajar fase"><Icon name="arrow" size={14} /> Bajar</button><button onClick={() => duplicate(item)} title="Duplicar fase"><Icon name="copy" size={14} /> Duplicar</button><button className="delete-slide" onClick={() => remove(item.id)} disabled={items.length <= 1}><Icon name="trash" size={14} /> Eliminar</button></div></div></article>)}</div>
+    <section className="timeline-workspace" aria-label="Fases del cronograma">{items.map((item, index) => { const phaseName = item.title || `Fase ${index + 1} sin título`; return <article className="timeline-item" key={item.id} aria-labelledby={`timeline-phase-title-${index}`}><span className="timeline-index" aria-hidden="true">{index + 1}</span><div><h2 id={`timeline-phase-title-${index}`} className="sr-only">Fase {index + 1}: {phaseName}</h2><input className="timeline-date" aria-label={`Fecha de ${phaseName}`} value={item.date} placeholder="Fecha o AAAA-MM-DD" onChange={(event) => update(item.id, { date: event.target.value })} /><input ref={(element) => { titleInputRefs.current[item.id] = element; }} className="timeline-title" aria-label={`Nombre de ${phaseName}`} value={item.title} onChange={(event) => update(item.id, { title: event.target.value })} /><label className="timeline-duration">Duración<input aria-label={`Duración de ${phaseName}`} value={item.duration ?? ''} placeholder="p. ej. 2 semanas" onChange={(event) => update(item.id, { duration: event.target.value })} /></label><textarea aria-label={`Entregable de ${phaseName}`} value={item.detail} placeholder="Define el resultado de esta fase" onChange={(event) => update(item.id, { detail: event.target.value })} rows={2} /><fieldset className="timeline-dependencies"><legend>Depende de</legend>{items.filter((candidate) => candidate.id !== item.id).map((candidate, candidateIndex) => { const candidateName = candidate.title || `Fase ${candidateIndex + 1} sin título`; return <label key={candidate.id}><input type="checkbox" checked={item.dependsOn?.includes(candidate.id) ?? false} aria-label={`${phaseName} depende de ${candidateName}`} onChange={() => togglePhaseDependency(item.id, candidate.id)} />{candidateName}</label>; })}</fieldset><div className="timeline-actions"><button onClick={() => move(index, -1)} disabled={index === 0} title="Subir fase" aria-label={`Subir ${phaseName}`}><Icon name="back" size={14} /> Subir</button><button onClick={() => move(index, 1)} disabled={index === items.length - 1} title="Bajar fase" aria-label={`Bajar ${phaseName}`}><Icon name="arrow" size={14} /> Bajar</button><button onClick={() => duplicate(item)} title="Duplicar fase" aria-label={`Duplicar ${phaseName}`}><Icon name="copy" size={14} /> Duplicar</button><button className="delete-slide" onClick={() => remove(item.id)} disabled={items.length <= 1} aria-label={`Eliminar ${phaseName}`}><Icon name="trash" size={14} /> Eliminar</button></div></div></article>; })}</section>
   </WorkspaceFrame>;
 }
 

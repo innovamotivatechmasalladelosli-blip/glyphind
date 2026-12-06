@@ -49,8 +49,9 @@ export function WorkspaceToolDock({
   const panelCloseRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const toolGroups: { label: string; tools: WorkspaceToolId[] }[] = [
-    { label: 'Edición', tools: ['content', 'design', 'blocks'] },
-    { label: 'Organización', tools: ['ai', 'pages', 'history'] },
+    { label: 'Crear y editar', tools: ['content', 'blocks', 'design'] },
+    { label: 'Organizar', tools: ['pages'] },
+    { label: 'Revisar', tools: ['ai', 'history'] },
   ];
   const closeToolPanel = (tool: WorkspaceToolId | null = activeTool) => {
     if (!tool) return;

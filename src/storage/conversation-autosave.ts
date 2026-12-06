@@ -5,7 +5,7 @@ export type ConversationSaveStatus = 'pending' | 'saving' | 'saved' | 'error';
 export type ConversationSaveErrorHandler = (error: unknown, conversationId: string) => void;
 export type ConversationSaveStatusHandler = (conversationId: string, status: ConversationSaveStatus) => void;
 
-type PendingSave = { conversation: ChatConversation; timer?: ReturnType<typeof setTimeout> };
+type PendingSave = { conversation: ChatConversation; timer?: ReturnType<typeof setTimeout>; maxWaitTimer?: ReturnType<typeof setTimeout> };
 
 export class ConversationAutosaver {
   private readonly pending = new Map<string, PendingSave>();
@@ -17,16 +17,24 @@ export class ConversationAutosaver {
     private readonly delayMs = 450,
     private readonly onError: ConversationSaveErrorHandler = () => undefined,
     private readonly onStatusChange: ConversationSaveStatusHandler = () => undefined,
+    private readonly maxWaitMs = 3000,
   ) {}
 
   schedule(conversation: ChatConversation) {
     const existing = this.pending.get(conversation.id);
     if (existing?.timer) clearTimeout(existing.timer);
-    const pending: PendingSave = { conversation };
+    const pending: PendingSave = { conversation, maxWaitTimer: existing?.maxWaitTimer };
     pending.timer = setTimeout(() => {
       if (this.pending.get(conversation.id) === pending) pending.timer = undefined;
       void this.flush(conversation.id).catch(() => undefined);
     }, this.delayMs);
+    if (!pending.maxWaitTimer) {
+      pending.maxWaitTimer = setTimeout(() => {
+        const latest = this.pending.get(conversation.id);
+        if (latest) latest.maxWaitTimer = undefined;
+        void this.flush(conversation.id).catch(() => undefined);
+      }, this.maxWaitMs);
+    }
     this.pending.set(conversation.id, pending);
     this.setStatus(conversation.id, 'pending');
   }
@@ -41,6 +49,7 @@ export class ConversationAutosaver {
   cancel(conversationId: string) {
     const pending = this.pending.get(conversationId);
     if (pending?.timer) clearTimeout(pending.timer);
+    if (pending?.maxWaitTimer) clearTimeout(pending.maxWaitTimer);
     this.pending.delete(conversationId);
   }
 
@@ -73,7 +82,9 @@ export class ConversationAutosaver {
     const pending = this.pending.get(conversationId);
     if (!pending) return;
     if (pending.timer) clearTimeout(pending.timer);
+    if (pending.maxWaitTimer) clearTimeout(pending.maxWaitTimer);
     pending.timer = undefined;
+    pending.maxWaitTimer = undefined;
     this.pending.delete(conversationId);
 
     const write = Promise.resolve().then(() => this.save(pending.conversation));
