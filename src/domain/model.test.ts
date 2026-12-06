@@ -70,3 +70,11 @@ test('crea respaldo v2 reversible con proyectos y conversaciones locales', () =>
   assert.equal(migrateProjects(envelope).length, 1);
   assert.equal(migrateProjects({ schemaVersion: 1, exportedAt: '2026-01-01T00:00:00.000Z', projects: [project] }).length, 1);
 });
+
+test('conserva las propiedades opcionales de tarjetas del tablero al normalizar proyectos', () => {
+  const project = normalizeProject({
+    id: 'board-properties', name: 'Seguimiento', type: 'board',
+    data: { board: [{ id: 'todo', title: 'Por hacer', cards: [{ id: 'task-1', title: 'Preparar entrega', detail: 'Revisar material', priority: 'high', dueDate: '2026-12-12', assignee: 'Ana', labels: ['cliente', 'entrega'] }] }] },
+  });
+  assert.deepEqual(project.data?.board?.[0].cards[0], { id: 'task-1', title: 'Preparar entrega', detail: 'Revisar material', priority: 'high', dueDate: '2026-12-12', assignee: 'Ana', labels: ['cliente', 'entrega'] });
+});

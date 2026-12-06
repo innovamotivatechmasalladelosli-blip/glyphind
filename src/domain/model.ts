@@ -60,7 +60,8 @@ export type GlyphindOperation = { id: string; at: string; type: string; summary:
 
 export type Slide = { id: string; title: string; body: string; diagramProjectId?: string };
 export type DocumentPage = { id: string; title: string; content: string };
-export type BoardCard = { id: string; title: string; detail: string };
+export type BoardPriority = 'low' | 'medium' | 'high';
+export type BoardCard = { id: string; title: string; detail: string; priority?: BoardPriority; dueDate?: string; assignee?: string; labels?: string[] };
 export type BoardColumn = { id: string; title: string; cards: BoardCard[]; wipLimit?: number };
 export type TimelineItem = { id: string; title: string; date: string; detail: string; duration?: string; dependsOn?: string[] };
 export type MatrixData = { columns: string[]; cells: Record<string, Record<string, string>> };
