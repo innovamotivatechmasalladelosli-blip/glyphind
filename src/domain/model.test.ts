@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEdgesFromNodes, createWorkspaceEnvelope, migrateProjects, normalizeProject } from './model';
+import { createChatConversation } from './conversations';
 
 test('migra un proyecto legado a Glyphind v1 sin perder nodos', () => {
   const [project] = migrateProjects([{
@@ -31,6 +32,15 @@ test('crea relaciones explícitas de retorno para diagramas tipo ciclo', () => {
   assert.equal(edges.every((edge) => edge.relation === 'siguiente paso'), true);
 });
 
+test('normaliza un ciclo abierto sin agregar una relación de retorno', () => {
+  const project = normalizeProject({
+    id: 'open-cycle', name: 'Secuencia', type: 'cycle',
+    nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+    data: { cycle: { closedLoop: false } },
+  });
+  assert.deepEqual(project.edges.map(({ from, to }) => [from, to]), [['a', 'b']]);
+});
+
 test('conserva relaciones explícitas y descarta endpoints inválidos', () => {
   const project = normalizeProject({
     id: 'explicit-1',
@@ -49,11 +59,14 @@ test('conserva relaciones explícitas y descarta endpoints inválidos', () => {
   assert.equal(project.edges[0].toPort, 'left');
 });
 
-test('crea sobre reversible con schemaVersion', () => {
+test('crea respaldo v2 reversible con proyectos y conversaciones locales', () => {
   const nodes = [{ id: 'a', label: 'A', detail: '', x: 10, y: 10, tone: 'blue' }, { id: 'b', label: 'B', detail: '', x: 50, y: 10, tone: 'green' }];
   const project = normalizeProject({ id: 'p', name: 'Portable', type: 'flow', nodes, edges: createEdgesFromNodes('flow', nodes) });
-  const envelope = createWorkspaceEnvelope([project]);
-  assert.equal(envelope.schemaVersion, 1);
+  const conversation = createChatConversation(123);
+  const envelope = createWorkspaceEnvelope([project], [conversation]);
+  assert.equal(envelope.schemaVersion, 2);
   assert.equal(envelope.projects[0].edges[0].from, 'a');
+  assert.equal(envelope.conversations[0].id, conversation.id);
   assert.equal(migrateProjects(envelope).length, 1);
+  assert.equal(migrateProjects({ schemaVersion: 1, exportedAt: '2026-01-01T00:00:00.000Z', projects: [project] }).length, 1);
 });

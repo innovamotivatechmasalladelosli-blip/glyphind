@@ -1,3 +1,6 @@
+import type { ChatConversation } from './conversations';
+import { createCycleEdges } from './semantics';
+
 export type NodeShape = 'card' | 'circle' | 'pill' | 'diamond' | 'hexagon';
 export type BlockKind = 'text' | 'image' | 'source' | 'table' | 'diagram';
 
@@ -91,7 +94,7 @@ export type Project = {
   data?: ProjectData;
 };
 
-export type WorkspaceEnvelope = { schemaVersion: 1; exportedAt: string; projects: Project[] };
+export type WorkspaceEnvelope = { schemaVersion: 2; exportedAt: string; projects: Project[]; conversations: ChatConversation[] };
 
 const nowIso = () => new Date().toISOString();
 
@@ -158,7 +161,10 @@ export function normalizeProject(input: unknown): Project {
   const suppliedEdges = Array.isArray(raw.edges)
     ? raw.edges.map((edge, index) => normalizeEdge(edge as Partial<GlyphindEdge>, index, nodes)).filter((edge): edge is GlyphindEdge => Boolean(edge))
     : [];
-  const edges = suppliedEdges.length || nodes.length < 2 ? suppliedEdges : createEdgesFromNodes(String(raw.type || 'flow'), nodes);
+  const cycleIsOpen = raw.type === 'cycle' && Boolean(raw.data && typeof raw.data === 'object' && (raw.data as ProjectData).cycle?.closedLoop === false);
+  const edges = suppliedEdges.length || nodes.length < 2
+    ? suppliedEdges
+    : cycleIsOpen ? createCycleEdges(nodes, false) : createEdgesFromNodes(String(raw.type || 'flow'), nodes);
   const sourceIds = new Set((Array.isArray(raw.sources) ? raw.sources : []).map((source) => String((source as GlyphindSource).id)));
   const migratedSources = nodes.filter((node) => node.sourceUrl && !sourceIds.has(`source-${node.id}`)).map((node) => ({
     id: `source-${node.id}`,
@@ -193,6 +199,6 @@ export function migrateProjects(input: unknown): Project[] {
   return candidates.filter(Boolean).map(normalizeProject);
 }
 
-export function createWorkspaceEnvelope(projects: Project[]): WorkspaceEnvelope {
-  return { schemaVersion: 1, exportedAt: nowIso(), projects: projects.map(normalizeProject) };
+export function createWorkspaceEnvelope(projects: Project[], conversations: ChatConversation[] = []): WorkspaceEnvelope {
+  return { schemaVersion: 2, exportedAt: nowIso(), projects: projects.map(normalizeProject), conversations };
 }

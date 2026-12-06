@@ -6,6 +6,7 @@
 - [x] Los proyectos y cambios del editor se conservan en IndexedDB mediante snapshots transaccionales, con fallback compatible a `localStorage` bajo `glyphind-projects-v1`.
 - [x] La experiencia incluye indicación visible de estado local y funciona sin depender de una cuenta.
 - [x] Se añadió una carcasa PWA progresiva con manifiesto y Service Worker para reabrir la aplicación sin red después de la primera visita.
+- [x] Los cambios del workspace se agrupan con debounce de 650 ms y espera máxima de 3 s; se intenta vaciar al ocultar o cerrar la app, y un error real queda visible con opción de reintento. IndexedDB evita una escritura duplicada en `localStorage`; si ambos almacenes fallan, no se muestra un guardado falso.
 
 ## Contrato de datos y portabilidad
 
@@ -14,6 +15,7 @@
 - [x] El editor deja de dibujar relaciones a partir de la posición: el renderer y los exportadores consumen `edges` con origen, destino, dirección, relación, etiqueta y confianza.
 - [x] Cada proyecto puede descargarse como `.glyphind`, JSON reversible, Markdown, CSV o SVG.
 - [x] El workspace completo puede exportarse e importarse como respaldo versionado; la importación acepta sobres de workspace, arrays legados y un documento `.glyphind` individual.
+- [x] El respaldo de workspace v2 incluye conversaciones locales; al importar se validan y fusionan por ID sin reemplazar una copia local más reciente. El snapshot recuperable más reciente se actualiza junto al autoguardado del chat y vuelve a restaurar conversaciones si el workspace necesita recuperación.
 - [x] Duplicar, cambiar formato, crear nodos y eliminar nodos remapea o limpia relaciones y páginas para evitar endpoints huérfanos.
 
 ## Texto, web y evidencia explicable
@@ -46,7 +48,7 @@
 ## Verificación de entrega
 
 - [x] `npm run typecheck` termina sin errores.
-- [x] `npm test` ejecuta 72 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, deduplicación del título, formatos, historial/diffs, plantillas, recuperación, selección semántica, creación de conectores y adaptadores de herramientas comunes.
+- [x] `npm test` ejecuta 138 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, reconexión segura de conectores, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores, adaptadores de herramientas comunes, búsqueda del Chat general en la paleta y debounce/reintento del autosave del workspace.
 - [x] `npm run build` genera la SPA, el Worker de análisis, el Worker Cloudflare separado, los artefactos WASM de Transformers.js, el manifiesto y el Service Worker.
 - [x] El repositorio canónico de GitHub se utilizó como fuente de trabajo y conserva el flujo de build estático.
 
@@ -66,7 +68,7 @@
 - [ ] Carga dinámica de código aportado por usuarios aún no habilitada; requiere un sandbox con aislamiento/permisos auditados y pruebas ante código malicioso, no sólo un registro de metadatos.
 - [x] Extracción HTML usa DOMParser en documento inerte, descarta elementos activos/embebidos y limita la fuente a 2 MB; importación de archivos limita a 10 MB.
 - [x] El workflow `.github/workflows/ci.yml` automatiza typecheck, suite de pruebas y build en pushes y pull requests.
-- [x] `npm run build` (incluye `tsc -b`), `npm test` (72 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil, modo de conexión directa y herramientas comunes.
+- [x] `npm run build` (incluye `tsc -b`), `npm run typecheck` y `npm test` (138 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil, modo de conexión directa, reconexión, organización del canvas y autosave del workspace.
 - [x] CI (run `42858873126`) y GitHub Pages (run `42858868611`) terminaron con éxito para `7caa41a`; la URL pública responde HTTP 200.
 - [x] Smoke test en la página pública: URL CORS bloqueada lleva a consentimiento, el Worker entrega texto para análisis local y se crea un mapa editable con dos hallazgos y sus fuentes; la descarga PNG es válida y mide 2400×1600.
 - [x] Matriz comparativa con opciones/criterios/celdas editables, ciclo con orden y cierre explícito, y conjuntos A/B con pertenencia e intersección editables; sus estructuras y referencias de página se guardan localmente, CSV/Markdown exportan datos semánticos y JSON conserva relaciones de ciclo/página.
@@ -90,8 +92,67 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 ## Prioridades UX basadas en referentes
 
 - [x] Comparación de patrones de Miro, FigJam, Whimsical, Lucidchart y Excalidraw guardada en `docs/COMPARATIVA_UX_COMPETIDORES.md`, con fuentes oficiales y traducción a prioridades de Glyphind.
-- [ ] Añadir acciones contextuales «crear elemento conectado» y «conectar con existente» desde un nodo seleccionado; mostrar y permitir cambiar la dirección sugerida, con equivalentes táctiles claros.
-- [ ] Editar relaciones desde el lienzo: seleccionar y reconectar extremos; ajustar ruta, flechas y etiqueta contextualmente, sin perder anclajes.
-- [ ] Añadir alineación/distribución reversible para selecciones múltiples; conservar o rerutear conectores de forma previsible y explicar la política antes de aplicar.
-- [ ] Incorporar rejilla/snap con estado visible y anulación temporal para movimiento libre.
+- [x] Añadir acciones contextuales «crear elemento conectado» y «conectar con existente» desde un nodo seleccionado; mostrar y permitir cambiar la dirección sugerida, con equivalentes táctiles claros.
+- [x] Organizar el catálogo con búsqueda transversal en el contenido de los editores, favoritos locales y orden por actualización o nombre; conserva intacto el esquema de los archivos `.glyphind`.
+- [x] Añadir paleta de comandos en los siete editores (botón y Ctrl/Cmd+K), con búsqueda multitémino sin acentos, navegación por flechas, apertura de herramientas, deshacer/rehacer y alta de elementos nativos; el atajo no interrumpe campos de texto.
+- [x] La acción de alta de la paleta adapta su nombre, descripción y términos de búsqueda al editor activo (sección, diapositiva, tarjeta, fase, opción, paso o elemento), conservando una acción genérica para el lienzo.
+- [x] Añadir «Abrir Chat general» a la paleta de cada editor; se encuentra por chat, proyectos o autoguardado y abre el mismo historial local entre proyectos.
+- [x] Agrupar el dock transversal en Edición y Organización, con descripciones accesibles por control y acceso directo al Chat general desde el dock, además de la paleta.
+- [x] Editar relaciones desde el lienzo: seleccionar una línea, reconectar extremos por arrastre o selectores, y cambiar flechas/etiqueta; conserva ID, puertos y metadatos. La curva se recalcula automáticamente desde los extremos, sin persistir una ruta manual.
+- [x] Añadir alineación y distribución reversible para selecciones múltiples: selección por modificadores o modo táctil, alinear centros X/Y y distribuir horizontal/vertical; una sola acción de deshacer y conectores reruteados automáticamente con extremos anclados.
+- [x] La rejilla sigue el zoom; el snap se ajusta al tamaño real de sus puntos, muestra su estado en la barra, puede desactivarse y Alt/Option permite movimiento libre temporal.
+- [x] El dock transversal permite cerrar sus paneles con un botón táctil de 44 px o Escape, anuncia herramienta activa/cerrada a tecnologías de asistencia y devuelve el foco al disparador; el comportamiento es común a todos los editores.
 - [ ] Hacer prueba real con TalkBack/VoiceOver y comprobar acciones esenciales del canvas con interacción táctil, no solo lector automático.
+
+## Chat general y control de conversaciones
+
+- [x] El asistente permite conversar sobre todos los proyectos, elegir proyectos concretos o usar un chat general sin contexto privado; las respuestas sobre proyectos enlazan sus fuentes locales.
+- [x] Mensajes, alcance y borradores se autoguardan localmente (debounce de 500 ms y espera máxima de 3 s aun durante escritura continua); los borradores se restauran al volver a una conversación y el cierre u ocultamiento de la pestaña intenta vaciar escrituras pendientes.
+- [x] El alcance escogido se conserva por conversación y se indica en la interfaz que no sale del dispositivo.
+- [x] El historial permite buscar por título, mensajes, proyectos incluidos y referencias; el modo local sigue siendo predeterminado y la nube no está configurada.
+- [x] El chat comunica estados de autoguardado por conversación (pendiente, guardando, guardado o error), permite reintentar y espera escrituras activas al borrar para que el chat no reaparezca; los timestamps avanzan incluso si varios cambios ocurren en el mismo milisegundo.
+- [x] Al reabrir, las respuestas interrumpidas se marcan como error y se conserva el texto parcial que alcanzó a guardarse; un modelo que siga preparado en el Worker activo puede reutilizarse. Se avisa cuando un proyecto seleccionado ya no existe y se permite quitarlo del alcance.
+- [x] El borrado informa fallos de cualquiera de los almacenes locales para permitir reintentar, y un registro fallback corrupto no bloquea la lectura de los demás.
+- [x] El autoguardado del workspace integra estados compartidos (pendiente, guardando, guardado y error) en las cabeceras y herramientas; el dock deja a un toque el Chat general en todos los editores.
+- [x] `npm run typecheck`, `npm test` (138 pruebas), `npm run build` y `git diff --check` pasan para esta tanda.
+
+## Pasada de accesibilidad y uso móvil en los siete editores
+
+- [x] Se añadieron nombres y regiones accesibles, texto solo para lector de pantalla, foco de alto contraste, colores de texto más legibles, pistas visibles para desplazamiento horizontal y controles táctiles de al menos 44 px.
+- [x] Documentos: listas y listas de tareas, tablas con desplazamiento horizontal, enlaces/código/formato seguro y controles de páginas con etiquetas y objetivos táctiles mejorados.
+- [x] Presentaciones: diapositivas con nombre y estado accesibles; al añadir, duplicar, mover o eliminar se conserva una navegación predecible, y sincronizar diagramas mantiene orden/contenido editado y desvincula proyectos ausentes sin borrar texto.
+- [x] Tablero: búsqueda por título/detalle, aviso de desbordamiento WIP, límites que no pueden reducirse por debajo de las tarjetas existentes y devolución del foco tras añadir, duplicar, mover o eliminar tarjetas.
+- [x] Cronograma: etiquetas contextuales, foco después de cambios estructurales y reparación de dependencias importadas con referencias inválidas o ciclos; matriz, ciclo y conjuntos presentan semántica mejorada y referencias Venn inválidas se filtran.
+- [x] Inspección manual de escritorio: el borrador del Chat general permaneció guardado tras cerrar y reabrir el chat.
+- [ ] Inspección visual manual en tamaños móviles y prueba física con TalkBack/VoiceOver; no se han probado en esta tanda.
+
+## Cambios y verificación de esta tanda (2026-12-06)
+
+- [x] `loadWorkspace()` devuelve el modo de almacenamiento que realmente pudo leer; la interfaz lo muestra y una prueba cubre el fallback a `localStorage` cuando falla IndexedDB.
+- [x] El Worker de chat consulta `navigator.gpu.requestAdapter()` antes de elegir WebGPU. Sin adaptador, Transformers.js usa su backend predeterminado de CPU/WASM; se quitó la selección explícita `device: 'wasm'`. Hay pruebas unitarias para adaptador ausente, nulo, rechazado y disponible.
+- [x] Prueba real en Chromium: `onnx-community/Qwen2.5-0.5B-Instruct` se preparó y respondió `4` a `2 + 2`. En la captura de red solo hubo solicitudes externas GET a recursos estáticos y de descarga; no hubo POST ni se envió el prompt a un servicio externo.
+- [x] Añadido el comando manual `npm run test:chat-live`, no incluido en CI, y documentado en README. Comprueba la generación real, errores locales y que las solicitudes externas sean de lectura.
+- [x] En esta tanda pasan `npm run typecheck`, `npm test` (141 pruebas), `npm run build` y `npm run test:mobile`.
+- [ ] La muestra de evaluación de calidad en español aún está pendiente; la pregunta `2 + 2` confirma que genera, pero no mide precisión sobre proyectos ni calidad de citas.
+- [ ] En Chromium apareció una advertencia no bloqueante al escribir en Browser Cache (`Cache.put`); no impidió preparar el modelo ni generar la respuesta. Conviene observar la persistencia de la caché en un perfil de navegador normal.
+
+## Evaluación local de IA en español (2026-12-06)
+
+- [x] Corpus versionado de ocho escenarios con proyectos totalmente ficticios: consulta general, dato con fuente, comparación entre proyectos, alcance seleccionado, modo general sin contexto, falta de evidencia, actualización posterior y registros contradictorios.
+- [x] Pruebas unitarias cubren recuperación y exclusión por alcance, fechas/citas, modo general, normalización y puntuación automática; la suite anterior a la barrera pasó con 151 pruebas.
+- [x] Comando manual `npm run evaluate:chat-spanish` usa perfil nuevo de Chromium y fixtures del repositorio; vigila métodos/URLs/cuerpos externos y falla ante fuga de marcadores fuera del alcance. Puede guardar un reporte local con `EVAL_REPORT=/ruta/informe.json`.
+- [x] Muestra piloto de 4/8 escenarios: 7/8 comprobaciones automáticas (88%), preparación 30,2 s y p50 60,7 s en Intel Xeon 2,50 GHz, 8 vCPU/23,6 GiB virtuales. El dato de la minuta fue correcto con nueve fuentes visibles; la pregunta de alcance seleccionado recibió una cifra inventada ($10 millones frente a $245.000 sintéticos) y no se abstuvo. Marcadores privados detectados: 0; solicitudes externas: sólo GET de recursos estáticos/modelo; no se usaron proyectos ni conversaciones reales.
+- [ ] Completar y revisar los ocho casos; luego ampliar a 30–50 preguntas. Las comprobaciones automáticas no sustituyen revisión humana de utilidad, fidelidad de las citas y tono.
+- [ ] Registrar hardware y medir p50/p95 de preparación, primer token, respuesta completa, recuperación y memoria en equipos representativos.
+
+## Barrera local de evidencia y alcance (2026-12-06)
+
+- [x] Integrada en el envío de ChatAssistant una barrera local que bloquea antes de recuperar/generar preguntas de proyectos fuera del alcance y evita mostrar en streaming respuestas de proyecto hasta revisar citas.
+- [x] En respuestas de proyecto, cada frase factual debe referenciar fuentes permitidas; se valida el índice y el proyecto de cada cita, compatibilidad de cifras y coincidencia léxica sustantiva además de la similitud semántica. Una cita faltante sólo se añade cuando la revisión local propone una fuente y las comprobaciones locales la respaldan; si no, el chat se abstiene.
+- [x] Cada mensaje guarda el alcance de su turno. Al cambiar de modo se filtra el historial: el modo general reutiliza sólo historial general y los alcances de proyecto reutilizan selecciones compatibles; mensajes antiguos sin metadata no se usan al estrechar el alcance.
+- [x] Regresión del uniforme: se reprodujo que una cita con similitud 0,91 permitía inventar «verde» sin evidencia. La revisión léxica y de cifras lo detecta ahora y la respuesta visible se sustituye por una abstención, sin fuentes clicables engañosas.
+- [x] El benchmark v2 separa rutas `deterministic-guard` y `model-then-guard`, y mide la primera respuesta visible (no la presenta como primer token del modelo).
+- [x] Validación en Chromium con fixtures ficticios: dato de proyecto citado 2/2; consulta a Jaguar desde alcance Colibrí 2/2 por bloqueo determinista en 0,012 s. La primera pasada detectó la regresión del uniforme (0/1); después del arreglo, ese caso obtuvo 1/1 y mostró abstención, sin citas. La preparación del modelo tomó 30,2 s y la respuesta sin evidencia pasó por generación local antes del guard (91,1 s en la VM de prueba).
+- [x] En la muestra no aparecieron marcadores privados ni solicitudes externas de escritura; sólo GET de recursos estáticos y pesos del modelo. No se utilizaron conversaciones ni proyectos reales.
+- [x] `npm test` (163 pruebas), `npm run typecheck`, `npm run build`, `npm run test:mobile` y `git diff --check` pasan después de endurecer la barrera. La prueba móvil cubrió 320, 375, 667 y 1280 px más dos encabezados del editor. Build mantiene una advertencia no bloqueante de chunk JavaScript mayor a 500 kB; se restauraron HTML y bundles estáticos generados.
+- [ ] Completar los ocho casos sintéticos y ampliar a 30–50 preguntas revisadas; el éxito de un caso de abstención no demuestra calidad general ni reemplaza revisión humana. El modelo puede tardar más de 90 s en la VM; medir latencia y memoria en dispositivos físicos.

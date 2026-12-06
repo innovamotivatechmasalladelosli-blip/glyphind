@@ -49,3 +49,13 @@ test('el diagrama de conjuntos inicializa A/B, mantiene items compartidos y camb
   assert.equal(moved[1].nodeIds.includes('set-a'), true);
   assert.deepEqual(ensureVennGroups({ ...venn, groups: moved }).map((group) => group.nodeIds), moved.map((group) => group.nodeIds));
 });
+
+test('los conjuntos importados se limitan a dos grupos y filtran nodos inexistentes', () => {
+  const groups = ensureVennGroups({ ...project, type: 'venn', groups: [
+    { id: 'a', label: 'A', nodeIds: ['a', 'missing'] },
+    { id: 'b', label: 'B', nodeIds: ['b'] },
+    { id: 'extra', label: 'Extra', nodeIds: ['a'] },
+  ] });
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups.map((group) => group.nodeIds), [['a'], ['b']]);
+});
