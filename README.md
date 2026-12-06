@@ -32,6 +32,8 @@ npm run typecheck
 npm test
 ```
 
+Para comprobar el chat y el encabezado del editor en tamaños móviles, instala Chromium o Chrome y ejecuta `npm run test:mobile`. Si el navegador está en otra ruta, usa `CHROME_PATH=/ruta/al/navegador npm run test:mobile`. La prueba usa un servidor y almacenamiento aislados; no descarga el modelo de IA.
+
 Para generar una compilación de producción, incluyendo los artefactos estáticos de GitHub Pages:
 
 ```bash

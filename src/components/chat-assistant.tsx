@@ -178,7 +178,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   }, [autosaver]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (current?.messages.length) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [current?.messages.length, current?.messages[current.messages.length - 1]?.content]);
 
   const startNewConversation = () => {
@@ -407,6 +407,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
           </aside>
 
           <div className="chat-main">
+            <div className="chat-scroll-region">
             <section className="chat-scope" aria-label="Alcance del asistente">
               <div className="chat-scope-topline"><label htmlFor="chat-scope-select">Contexto</label><select id="chat-scope-select" value={current?.scope.mode ?? 'all-projects'} disabled={!current || busy || currentIsDeleting} onChange={(event) => updateScope({ mode: event.target.value as ConversationScope['mode'], projectIds: event.target.value === 'selected-projects' ? current?.scope.projectIds ?? [] : [] })}><option value="all-projects">Todos los proyectos</option><option value="selected-projects">Elegir proyectos</option><option value="general">Chat general, sin proyectos</option></select><span>{scopeLabel}</span></div>
               {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy || currentIsDeleting} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
@@ -442,12 +443,13 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
             {error && <div className="chat-inline-error" role="alert">{error}</div>}
             {currentSaveError && <div className="chat-inline-error chat-save-error" role="alert"><span>No se pudo guardar en este dispositivo: {currentSaveError}</span><button type="button" className="secondary-button" onClick={() => { if (current) void autosaver.flush(current.id).catch(() => undefined); }}>Reintentar</button></div>}
+            <div className="chat-cloud-note"><span>Nube opcional</span> No está configurada en esta versión. Al habilitarla, se mostrará el contexto exacto y se pedirá aprobación antes de cada envío.</div>
+            </div>
             <form className="chat-compose" onSubmit={sendMessage}>
               <label className="sr-only" htmlFor="chat-prompt">Mensaje para el asistente</label>
               <textarea id="chat-prompt" value={currentDraft} onChange={(event) => setCurrent((value) => value ? { ...value, draft: event.target.value, updatedAt: nextConversationUpdatedAt(value) } : value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Escribe aquí; prepara el modelo local para enviar'} rows={2} disabled={busy || currentIsDeleting} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
               <div className="chat-compose-footer"><span className={`chat-save-status is-${currentSaveState}`} role="status" aria-live="polite">{currentIsDeleting ? 'Eliminando conversación…' : currentSaveLabel} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!currentDraft.trim() || busy || currentIsDeleting || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
             </form>
-            <div className="chat-cloud-note"><span>Nube opcional</span> No está configurada en esta versión. Al habilitarla, se mostrará el contexto exacto y se pedirá aprobación antes de cada envío.</div>
           </div>
         </div>
       </section>
