@@ -29,6 +29,25 @@ export function createConnectorEdge(input: ConnectorInput): GlyphindEdge {
   };
 }
 
+export function reconnectConnector(
+  edges: GlyphindEdge[],
+  edgeId: string,
+  endpoint: 'from' | 'to',
+  nodeId: string,
+  validNodeIds: ReadonlySet<string>,
+): GlyphindEdge[] {
+  const current = edges.find((edge) => edge.id === edgeId);
+  if (!current) throw new Error('No se encontró el conector que quieres reconectar.');
+  if (!validNodeIds.has(nodeId)) throw new Error('El nuevo extremo debe apuntar a un elemento existente.');
+  const nextFrom = endpoint === 'from' ? nodeId : current.from;
+  const nextTo = endpoint === 'to' ? nodeId : current.to;
+  if (nextFrom === nextTo) throw new Error('El origen y el destino deben ser elementos distintos.');
+  if (edges.some((edge) => edge.id !== edgeId && edge.from === nextFrom && edge.to === nextTo)) {
+    throw new Error('Ya existe un conector para ese par ordenado de elementos.');
+  }
+  return edges.map((edge) => edge.id === edgeId ? { ...edge, from: nextFrom, to: nextTo } : edge);
+}
+
 export function appendConnectedNode(project: Project, sourceId: string, nodeId: string, direction: EdgeDirection = 'forward', label = 'relacionado con'): Project {
   if (!nodeId.trim() || project.nodes.some((node) => node.id === nodeId)) throw new Error('El identificador del nuevo elemento debe ser único.');
   const source = project.nodes.find((node) => node.id === sourceId);

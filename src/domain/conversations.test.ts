@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendConversationMessage, createChatConversation, normalizeChatConversation, type ChatConversation } from './conversations';
+import { appendConversationMessage, createChatConversation, hasConversationMessages, normalizeChatConversation, type ChatConversation } from './conversations';
 
 function conversationFixture(): ChatConversation {
   return {
@@ -40,6 +40,14 @@ test('el primer mensaje del usuario propone un título y no muta la conversació
   assert.equal(updated.title, 'Compara mis proyectos de investigación');
   assert.equal(original.messages.length, 0);
   assert.equal(original.title, 'Nueva conversación');
+});
+
+test('un borrador vacío no es persistible hasta que contiene un mensaje', () => {
+  const draft = conversationFixture();
+  assert.equal(hasConversationMessages(draft), false);
+  const active = appendConversationMessage(draft, { id: 'message-1', role: 'user', content: 'Hola', createdAt: 200 });
+  assert.equal(hasConversationMessages(active), true);
+  assert.equal(hasConversationMessages(draft), false);
 });
 
 test('normaliza IDs de proyectos repetidos y rechaza datos/versiones inválidas', () => {

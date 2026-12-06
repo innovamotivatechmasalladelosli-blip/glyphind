@@ -127,6 +127,10 @@ export function createChatConversation(now = Date.now()): ChatConversation {
   };
 }
 
+export function hasConversationMessages(conversation: ChatConversation): boolean {
+  return conversation.messages.length > 0;
+}
+
 export function appendConversationMessage(
   conversation: ChatConversation,
   message: ConversationMessage,

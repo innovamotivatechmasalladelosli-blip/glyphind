@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendConnectedNode, createConnectorEdge } from './connectors';
+import { appendConnectedNode, createConnectorEdge, reconnectConnector } from './connectors';
 import type { Project } from './model';
 
 function projectFixture(): Project {
@@ -23,6 +23,25 @@ test('omite etiquetas vacías y rechaza enlaces al mismo elemento', () => {
   const edge = createConnectorEdge({ id: 'edge-2', from: 'node-a', to: 'node-b', direction: 'forward', fromPort: 'auto', toPort: 'auto', label: '  ' });
   assert.equal('label' in edge, false);
   assert.throws(() => createConnectorEdge({ id: 'edge-3', from: 'node-a', to: 'node-a', direction: 'forward', fromPort: 'auto', toPort: 'auto' }), /elementos distintos/);
+});
+
+test('reconecta el extremo conservando identidad, dirección, etiqueta y anclajes', () => {
+  const edge = { id: 'e1', from: 'a', to: 'b', direction: 'both' as const, fromPort: 'right' as const, toPort: 'left' as const, label: 'depende de', relation: 'depende de', confidence: 0.8, style: { dashed: true } };
+  const result = reconnectConnector([edge], 'e1', 'to', 'c', new Set(['a', 'b', 'c']));
+  assert.deepEqual(result, [{ ...edge, to: 'c' }]);
+  assert.deepEqual([result[0].id, result[0].fromPort, result[0].toPort], ['e1', 'right', 'left']);
+  assert.deepEqual([result[0].label, result[0].direction, result[0].style], ['depende de', 'both', { dashed: true }]);
+  assert.deepEqual(reconnectConnector([edge], 'e1', 'from', 'c', new Set(['a', 'b', 'c'])), [{ ...edge, from: 'c' }]);
+  assert.deepEqual([edge.from, edge.to], ['a', 'b']);
+});
+
+test('rechaza reconexiones con nodos ausentes, bucles o pares duplicados', () => {
+  const edges = [{ id: 'e1', from: 'a', to: 'b', direction: 'forward' as const }, { id: 'e2', from: 'a', to: 'c', direction: 'forward' as const }];
+  const nodes = new Set(['a', 'b', 'c']);
+  assert.throws(() => reconnectConnector(edges, 'e1', 'to', 'missing', nodes), /existente/);
+  assert.throws(() => reconnectConnector(edges, 'e1', 'to', 'a', nodes), /distintos/);
+  assert.throws(() => reconnectConnector(edges, 'e1', 'to', 'c', nodes), /Ya existe/);
+  assert.throws(() => reconnectConnector(edges, 'missing', 'to', 'c', nodes), /No se encontró/);
 });
 
 test('añade un nodo conectado, actualiza páginas y mantiene las posiciones dentro del lienzo', () => {

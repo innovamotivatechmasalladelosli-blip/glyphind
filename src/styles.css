@@ -202,7 +202,7 @@ h1, h2, h3, p { margin: 0; }
 .zoom-button { border: 0; background: transparent; cursor: pointer; padding: 0; }
 .zoom-button:hover { color: var(--ink); }
 .zoom-controls { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.canvas-zoom-layer { position: absolute; inset: 0; transform-origin: center; transition: transform .2s ease; }
+.canvas-zoom-layer { position: absolute; inset: 0; transform-origin: center; transition: transform .2s ease; background-image: radial-gradient(#e2e0d9 .8px, transparent .8px); background-size: 18px 18px; }
 .canvas-zoom-layer > .canvas-lines { position: absolute; }
 
 .canvas-section { min-width: 0; display: flex; flex-direction: column; background: #fdfcf8; }
@@ -211,8 +211,8 @@ h1, h2, h3, p { margin: 0; }
 .reopen-inspector:hover { color: var(--ink); }
 .canvas-live-dot { width: 6px; height: 6px; display: inline-block; vertical-align: 1px; border-radius: 50%; background: var(--green); margin-right: 7px; }
 .canvas-help { color: #b2b0a8; font-size: 10px; }
-.diagram-canvas { position: relative; flex: 1; min-height: 450px; overflow: hidden; cursor: default; touch-action: pan-x pan-y; user-select: none; background-color: #fdfcf8; background-image: radial-gradient(#e2e0d9 .8px, transparent .8px); background-size: 18px 18px; }
-.diagram-canvas.grid-is-hidden { background-image: none; }
+.diagram-canvas { position: relative; flex: 1; min-height: 450px; overflow: hidden; cursor: default; touch-action: pan-x pan-y; user-select: none; background-color: #fdfcf8; }
+.diagram-canvas.grid-is-hidden .canvas-zoom-layer { background-image: none; }
 .canvas-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .canvas-window-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: #77756e; font-size: 10px; }
 .canvas-window-controls button { min-height: 34px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: #55534d; background: #fffefa; font-size: 10px; }
@@ -1438,3 +1438,42 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
   .canvas-context-tools > label select { flex: 1; max-width: none; }
   .canvas-context-tools > .secondary-button { flex: 1 1 145px; }
 }
+
+
+/* Selección múltiple, edición directa de conectores y organización del lienzo. */
+.canvas-lines { pointer-events: none; }
+.connector-line { fill: none; stroke: #d7d4cc; stroke-dasharray: 2.5 2.5; stroke-width: .5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.connector-line.is-selected { stroke: #547d67; stroke-width: 1.1; stroke-dasharray: 0; }
+.connector-hit-target { fill: none; stroke: transparent; stroke-width: 5; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.connector-hit-target:focus-visible { stroke: rgba(84, 125, 103, .42); outline: none; }
+.canvas-edge-handle { position: absolute; z-index: 4; display: grid; width: 28px; height: 28px; place-items: center; padding: 0; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; color: #fff; background: #557d68; box-shadow: 0 2px 9px rgba(31, 48, 36, .28); font-size: 13px; font-weight: 700; cursor: grab; touch-action: none; }
+.canvas-edge-handle:hover, .canvas-edge-handle:focus-visible { background: #345b45; outline: 3px solid rgba(85, 125, 104, .25); outline-offset: 2px; }
+.canvas-edge-handle:active, .canvas-edge-handle.is-dragging { cursor: grabbing; background: #d27852; }
+.diagram-node.is-edge-drop-target { outline: 3px dashed #557d68; outline-offset: 5px; box-shadow: 0 0 0 8px rgba(85, 125, 104, .15), 0 8px 20px rgba(47, 43, 34, .1); }
+.canvas-context-summary small { color: #77756e; font-size: 10px; line-height: 1.4; }
+.canvas-edge-tools > label { flex: 1 1 135px; }
+.canvas-edge-tools > label input, .canvas-edge-tools > label select { width: 100%; min-width: 0; min-height: 34px; max-width: 190px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: #55534d; background: #fff; font-size: 10px; }
+.canvas-selection-tools { align-items: center; }
+.canvas-selection-tools .canvas-context-summary { flex: 0 1 205px; }
+.canvas-layout-actions { display: flex; flex: 1 1 480px; flex-wrap: wrap; gap: 7px; align-items: center; }
+.canvas-layout-group { display: flex; align-items: center; gap: 3px; padding: 4px; border: 1px solid #eeece6; border-radius: 8px; background: #fff; }
+.canvas-layout-group > span { padding: 0 5px; color: #8b8880; font-size: 9px; white-space: nowrap; }
+.canvas-layout-group button { min-height: 29px; padding: 4px 7px; border-radius: 5px; color: #59574f; background: #f7f6f1; font-size: 9px; white-space: nowrap; }
+.canvas-layout-group button:hover:not(:disabled) { color: #365e48; background: #eaf3ed; }
+.canvas-layout-group button:disabled { opacity: .42; cursor: not-allowed; }
+@media (max-width: 720px) {
+  .canvas-edge-tools > label { flex: 1 1 100%; }
+  .canvas-edge-tools > label input, .canvas-edge-tools > label select { flex: 1; max-width: none; }
+  .canvas-selection-tools { align-items: stretch; }
+  .canvas-selection-tools .canvas-context-summary { flex: 1 1 100%; }
+  .canvas-layout-actions { flex: 1 1 100%; }
+  .canvas-layout-group { flex: 1 1 auto; justify-content: space-between; }
+  .canvas-layout-group button { min-height: 36px; }
+  .canvas-edge-handle { width: 34px; height: 34px; font-size: 15px; }
+}
+
+.canvas-lines .connector-line { fill: none; stroke: #d7d4cc; stroke-dasharray: 2.5 2.5; stroke-width: .5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.canvas-lines .connector-line.is-selected { stroke: #547d67; stroke-width: 1.1; stroke-dasharray: none; }
+.canvas-lines .connector-hit-target { fill: none; stroke: transparent; stroke-width: 5; stroke-dasharray: none; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+
+.canvas-lines .connector-preview-line { fill: none; stroke: #557d68; stroke-width: 1; stroke-dasharray: 1.4 1.2; vector-effect: non-scaling-stroke; pointer-events: none; }

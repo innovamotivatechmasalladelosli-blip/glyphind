@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { appendConversationMessage, createChatConversation, type ChatConversation, type ConversationMessage, type ConversationScope } from '../domain/conversations';
+import { appendConversationMessage, createChatConversation, hasConversationMessages, type ChatConversation, type ConversationMessage, type ConversationScope } from '../domain/conversations';
 import { createLocalId } from '../domain/ids';
 import type { Project } from '../domain/model';
 import { retrieveProjectContext } from '../ai/project-context';
@@ -13,7 +13,7 @@ type Props = {
   onOpenProject: (projectId: string) => void;
 };
 
-type SaveState = 'loading' | 'saving' | 'saved' | 'error';
+type SaveState = 'loading' | 'draft' | 'saving' | 'saved' | 'error';
 
 type ModelState = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -50,6 +50,12 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const closeAssistantRef = useRef<() => Promise<void>>(async () => undefined);
   const autosaver = useMemo(() => new ConversationAutosaver(
     async (conversation) => {
       await conversationRepository.save(conversation);
@@ -84,6 +90,11 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
   useEffect(() => {
     if (!current) return;
+    if (!hasConversationMessages(current)) {
+      autosaver.cancel(current.id);
+      setSaveState('draft');
+      return;
+    }
     setSaveState('saving');
     autosaver.schedule(current);
     setConversations((items) => {
@@ -198,16 +209,45 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     try { await autosaver.flush(); } catch { /* El error de guardado ya es visible en el panel. */ }
     onClose();
   };
+  closeAssistantRef.current = closeAssistant;
+
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    const handleDialogKeyDown = (event: KeyboardEvent) => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!busyRef.current) void closeAssistantRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter((element) => element.getAttribute('aria-hidden') !== 'true');
+      if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!dialog.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', handleDialogKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleDialogKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, []);
 
   const currentMessages = current?.messages ?? [];
   const scopeLabel = current?.scope.mode === 'all-projects' ? 'Todos los proyectos' : current?.scope.mode === 'selected-projects' ? `${current.scope.projectIds.length} proyectos seleccionados` : 'Chat general';
 
   return (
     <div className="chat-assistant-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) void closeAssistant(); }}>
-      <section className="chat-assistant" role="dialog" aria-modal="true" aria-labelledby="chat-assistant-title">
+      <section ref={dialogRef} className="chat-assistant" role="dialog" aria-modal="true" aria-labelledby="chat-assistant-title" tabIndex={-1}>
         <header className="chat-assistant-header">
           <div className="chat-assistant-brand"><span className="chat-assistant-mark"><AssistantIcon name="spark" size={17} /></span><div><span className="section-kicker">Glyphind · asistente de proyectos</span><h2 id="chat-assistant-title">Chat general</h2></div></div>
-          <div className="chat-assistant-head-actions"><span className="chat-local-badge"><i /> Local por defecto</span><button className="icon-button" onClick={() => void closeAssistant()} disabled={busy} aria-label="Cerrar asistente"><AssistantIcon name="close" size={16} /></button></div>
+          <div className="chat-assistant-head-actions"><span className="chat-local-badge"><i /> Local por defecto</span><button ref={closeButtonRef} className="icon-button" onClick={() => void closeAssistant()} disabled={busy} aria-label="Cerrar asistente"><AssistantIcon name="close" size={16} /></button></div>
         </header>
 
         <div className="chat-assistant-layout">
@@ -251,7 +291,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             <form className="chat-compose" onSubmit={sendMessage}>
               <label className="sr-only" htmlFor="chat-prompt">Mensaje para el asistente</label>
               <textarea id="chat-prompt" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Prepara primero el modelo local'} rows={2} disabled={modelState !== 'ready' || busy} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-              <div className="chat-compose-footer"><span>{saveState === 'saving' ? 'Guardando…' : saveState === 'saved' ? 'Conversación guardada' : saveState === 'error' ? 'Error de guardado' : 'Cargando historial…'} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!draft.trim() || busy || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
+              <div className="chat-compose-footer"><span>{saveState === 'draft' ? 'Borrador · se guarda al enviar' : saveState === 'saving' ? 'Guardando…' : saveState === 'saved' ? 'Conversación guardada' : saveState === 'error' ? 'Error de guardado' : 'Cargando historial…'} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!draft.trim() || busy || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
             </form>
             <div className="chat-cloud-note"><span>Nube opcional</span> No está configurada en esta versión. Al habilitarla, se mostrará el contexto exacto y se pedirá aprobación antes de cada envío.</div>
           </div>
