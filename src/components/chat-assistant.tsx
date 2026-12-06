@@ -5,6 +5,7 @@ import type { Project } from '../domain/model';
 import { retrieveProjectContextSemantically } from '../ai/project-context';
 import { buildLocalChatPrompt } from '../ai/chat-prompt';
 import { citationChecksUnavailable, reviewAnswerCitations } from '../ai/citation-review';
+import { guardProjectAnswer, priorMessageWithinScope, projectQuestionRequiresEvidence, projectQuestionScopeReply } from '../ai/project-answer-guard';
 import type { ContextEmbeddingProgress } from '../ai/context-embeddings';
 import { isLocalChatModelReady, prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
 import { ConversationAutosaver, type ConversationSaveStatus } from '../storage/conversation-autosave';
@@ -224,21 +225,46 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     }
     setError('');
     setBusy(true);
-    const userMessage: ConversationMessage = { id: createLocalId('message'), role: 'user', content: question, createdAt: Date.now() };
+    const userMessage: ConversationMessage = { id: createLocalId('message'), role: 'user', content: question, createdAt: Date.now(), scope: current.scope };
     const assistantId = createLocalId('message');
     activeGeneratingMessageIdsRef.current.add(assistantId);
     const withUser = appendConversationMessage(current, userMessage);
-    const withAssistant = appendConversationMessage(withUser, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now(), status: 'generating' });
+    const withAssistant = appendConversationMessage(withUser, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now(), status: 'generating', scope: current.scope });
     setCurrent(withAssistant);
     try {
+      const scopeReply = projectQuestionScopeReply(question, projects, current.scope);
+      if (scopeReply) {
+        setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
+          ...message,
+          status: 'complete',
+          citations: [],
+          citationChecks: [],
+          content: scopeReply,
+        })) : conversation);
+        setModelProgress('Consulta detenida por la regla local de alcance; no se recuperó contexto fuera de la selección.');
+        return;
+      }
       const recentProjectQuestions = current.messages
-        .filter((message) => message.role === 'user' && message.status !== 'error' && message.content.trim())
+        .filter((message) => message.role === 'user' && message.status !== 'error' && message.content.trim() && priorMessageWithinScope(message.scope, current.scope))
         .slice(-2)
         .map((message) => message.content.trim());
       const contextQuery = [...recentProjectQuestions, question].join('\n');
       const context = await retrieveProjectContextSemantically(contextQuery, projects, current.scope, (progress) => setModelProgress(contextProgressLabel(progress)));
+      const requiresEvidence = projectQuestionRequiresEvidence(question, projects, current.scope, context.citations.length > 0);
+      if (requiresEvidence && !context.citations.length) {
+        const guarded = guardProjectAnswer({ answer: '', question, scope: current.scope, projects, citations: [], citationChecks: [] });
+        setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
+          ...message,
+          status: 'complete',
+          citations: [],
+          citationChecks: [],
+          content: guarded.answer,
+        })) : conversation);
+        setModelProgress('Me abstuve: no encontré una fuente local pertinente dentro del alcance.');
+        return;
+      }
       const priorMessages: LocalChatMessage[] = current.messages
-        .filter((message) => message.status !== 'generating' && message.content.trim())
+        .filter((message) => message.status !== 'generating' && message.content.trim() && priorMessageWithinScope(message.scope, current.scope))
         .slice(-8)
         .map(({ role, content }) => ({ role, content }));
       const prompt = buildLocalChatPrompt({
@@ -251,7 +277,9 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
       let generatedAnswer = '';
       await streamLocalChat(prompt, (token) => {
         generatedAnswer += token;
-        setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({ ...message, content: message.content + token })) : conversation);
+        if (!requiresEvidence) {
+          setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({ ...message, content: message.content + token })) : conversation);
+        }
       }, (progress) => {
         if (progress.stage === 'generating') setModelProgress(modelProgressLabel(progress));
       });
@@ -266,14 +294,27 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
       } else if (context.citations.length) {
         citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
       }
+      const guarded = guardProjectAnswer({
+        answer: finalAnswer,
+        question,
+        scope: current.scope,
+        projects,
+        citations: context.citations,
+        citationChecks: citationChecks ?? [],
+      });
       setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
         ...message,
         status: 'complete',
-        citations: context.citations,
-        ...(citationChecks ? { citationChecks } : {}),
-        content: finalAnswer,
+        citations: guarded.citations,
+        citationChecks: guarded.citationChecks,
+        content: guarded.answer,
       })) : conversation);
-      setModelProgress(`Respuesta generada localmente; el contenido del proyecto no salió del dispositivo.${context.retrievalMode === 'lexical' ? ' La búsqueda semántica no estuvo disponible; se usaron coincidencias de palabras.' : ''}`);
+      const outcomeLabel = guarded.outcome === 'abstained'
+        ? 'Me abstuve porque las fuentes del alcance no respaldaban la respuesta.'
+        : guarded.outcome === 'annotated'
+          ? 'Respuesta local contrastada y enlazada a evidencia pertinente.'
+          : 'Respuesta local revisada; el contenido del proyecto no salió del dispositivo.';
+      setModelProgress(`${outcomeLabel}${context.retrievalMode === 'lexical' ? ' La búsqueda semántica no estuvo disponible; se usaron coincidencias de palabras.' : ''}`);
     } catch (generationError) {
       const message = generationError instanceof Error ? generationError.message : 'No se pudo generar la respuesta.';
       setError(message);

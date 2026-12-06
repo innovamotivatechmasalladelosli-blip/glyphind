@@ -25,6 +25,7 @@ export type ConversationMessage = {
   content: string;
   createdAt: number;
   status?: 'complete' | 'generating' | 'error';
+  scope?: ConversationScope;
   citations?: ConversationCitation[];
   citationChecks?: CitationCheck[];
 };
@@ -61,6 +62,14 @@ function uniqueStrings(value: unknown, maxItems: number): string[] | null {
   return values;
 }
 
+function normalizeScope(value: unknown): ConversationScope | null {
+  if (!isRecord(value)) return null;
+  const mode = value.mode;
+  if (mode !== 'all-projects' && mode !== 'selected-projects' && mode !== 'general') return null;
+  const projectIds = uniqueStrings(value.projectIds, MAX_PROJECT_IDS);
+  return projectIds ? { mode, projectIds } : null;
+}
+
 function normalizeCitation(value: unknown): ConversationCitation | null {
   if (!isRecord(value) || typeof value.projectId !== 'string' || !value.projectId.trim() || typeof value.label !== 'string' || !value.label.trim()) return null;
   if (value.projectId.length > 200 || value.label.length > 500) return null;
@@ -91,6 +100,12 @@ function normalizeMessage(value: unknown): ConversationMessage | null {
   if (value.role !== 'user' && value.role !== 'assistant') return null;
   if (typeof value.content !== 'string' || value.content.length > MAX_TEXT_LENGTH || !Number.isFinite(value.createdAt)) return null;
   if (value.status !== undefined && value.status !== 'complete' && value.status !== 'generating' && value.status !== 'error') return null;
+  let scope: ConversationScope | undefined;
+  if (value.scope !== undefined) {
+    const normalizedScope = normalizeScope(value.scope);
+    if (!normalizedScope) return null;
+    scope = normalizedScope;
+  }
   let citations: ConversationCitation[] | undefined;
   if (value.citations !== undefined) {
     if (!Array.isArray(value.citations) || value.citations.length > MAX_CITATIONS_PER_MESSAGE) return null;
@@ -117,6 +132,7 @@ function normalizeMessage(value: unknown): ConversationMessage | null {
     content: value.content,
     createdAt: Number(value.createdAt),
     ...(value.status ? { status: value.status } : {}),
+    ...(scope ? { scope } : {}),
     ...(citations ? { citations } : {}),
     ...(citationChecks ? { citationChecks } : {}),
   };
@@ -128,10 +144,8 @@ export function normalizeChatConversation(value: unknown): ChatConversation | nu
   if (typeof value.title !== 'string' || value.title.length > 500) return null;
   if (value.draft !== undefined && (typeof value.draft !== 'string' || value.draft.length > MAX_TEXT_LENGTH)) return null;
   if (!Number.isFinite(value.createdAt) || !Number.isFinite(value.updatedAt) || !isRecord(value.scope)) return null;
-  const mode = value.scope.mode;
-  if (mode !== 'all-projects' && mode !== 'selected-projects' && mode !== 'general') return null;
-  const projectIds = uniqueStrings(value.scope.projectIds, MAX_PROJECT_IDS);
-  if (!projectIds || !Array.isArray(value.messages) || value.messages.length > MAX_MESSAGES) return null;
+  const scope = normalizeScope(value.scope);
+  if (!scope || !Array.isArray(value.messages) || value.messages.length > MAX_MESSAGES) return null;
   const messages: ConversationMessage[] = [];
   for (const item of value.messages) {
     const message = normalizeMessage(item);
@@ -144,7 +158,7 @@ export function normalizeChatConversation(value: unknown): ChatConversation | nu
     title: value.title,
     createdAt: Number(value.createdAt),
     updatedAt: Number(value.updatedAt),
-    scope: { mode, projectIds },
+    scope,
     ...(typeof value.draft === 'string' && value.draft ? { draft: value.draft } : {}),
     messages,
   };

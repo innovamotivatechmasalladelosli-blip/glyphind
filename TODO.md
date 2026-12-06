@@ -135,3 +135,24 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 - [x] En esta tanda pasan `npm run typecheck`, `npm test` (141 pruebas), `npm run build` y `npm run test:mobile`.
 - [ ] La muestra de evaluación de calidad en español aún está pendiente; la pregunta `2 + 2` confirma que genera, pero no mide precisión sobre proyectos ni calidad de citas.
 - [ ] En Chromium apareció una advertencia no bloqueante al escribir en Browser Cache (`Cache.put`); no impidió preparar el modelo ni generar la respuesta. Conviene observar la persistencia de la caché en un perfil de navegador normal.
+
+## Evaluación local de IA en español (2026-12-06)
+
+- [x] Corpus versionado de ocho escenarios con proyectos totalmente ficticios: consulta general, dato con fuente, comparación entre proyectos, alcance seleccionado, modo general sin contexto, falta de evidencia, actualización posterior y registros contradictorios.
+- [x] Pruebas unitarias cubren recuperación y exclusión por alcance, fechas/citas, modo general, normalización y puntuación automática; la suite anterior a la barrera pasó con 151 pruebas.
+- [x] Comando manual `npm run evaluate:chat-spanish` usa perfil nuevo de Chromium y fixtures del repositorio; vigila métodos/URLs/cuerpos externos y falla ante fuga de marcadores fuera del alcance. Puede guardar un reporte local con `EVAL_REPORT=/ruta/informe.json`.
+- [x] Muestra piloto de 4/8 escenarios: 7/8 comprobaciones automáticas (88%), preparación 30,2 s y p50 60,7 s en Intel Xeon 2,50 GHz, 8 vCPU/23,6 GiB virtuales. El dato de la minuta fue correcto con nueve fuentes visibles; la pregunta de alcance seleccionado recibió una cifra inventada ($10 millones frente a $245.000 sintéticos) y no se abstuvo. Marcadores privados detectados: 0; solicitudes externas: sólo GET de recursos estáticos/modelo; no se usaron proyectos ni conversaciones reales.
+- [ ] Completar y revisar los ocho casos; luego ampliar a 30–50 preguntas. Las comprobaciones automáticas no sustituyen revisión humana de utilidad, fidelidad de las citas y tono.
+- [ ] Registrar hardware y medir p50/p95 de preparación, primer token, respuesta completa, recuperación y memoria en equipos representativos.
+
+## Barrera local de evidencia y alcance (2026-12-06)
+
+- [x] Integrada en el envío de ChatAssistant una barrera local que bloquea antes de recuperar/generar preguntas de proyectos fuera del alcance y evita mostrar en streaming respuestas de proyecto hasta revisar citas.
+- [x] En respuestas de proyecto, cada frase factual debe referenciar fuentes permitidas; se valida el índice y el proyecto de cada cita, compatibilidad de cifras y coincidencia léxica sustantiva además de la similitud semántica. Una cita faltante sólo se añade cuando la revisión local propone una fuente y las comprobaciones locales la respaldan; si no, el chat se abstiene.
+- [x] Cada mensaje guarda el alcance de su turno. Al cambiar de modo se filtra el historial: el modo general reutiliza sólo historial general y los alcances de proyecto reutilizan selecciones compatibles; mensajes antiguos sin metadata no se usan al estrechar el alcance.
+- [x] Regresión del uniforme: se reprodujo que una cita con similitud 0,91 permitía inventar «verde» sin evidencia. La revisión léxica y de cifras lo detecta ahora y la respuesta visible se sustituye por una abstención, sin fuentes clicables engañosas.
+- [x] El benchmark v2 separa rutas `deterministic-guard` y `model-then-guard`, y mide la primera respuesta visible (no la presenta como primer token del modelo).
+- [x] Validación en Chromium con fixtures ficticios: dato de proyecto citado 2/2; consulta a Jaguar desde alcance Colibrí 2/2 por bloqueo determinista en 0,012 s. La primera pasada detectó la regresión del uniforme (0/1); después del arreglo, ese caso obtuvo 1/1 y mostró abstención, sin citas. La preparación del modelo tomó 30,2 s y la respuesta sin evidencia pasó por generación local antes del guard (91,1 s en la VM de prueba).
+- [x] En la muestra no aparecieron marcadores privados ni solicitudes externas de escritura; sólo GET de recursos estáticos y pesos del modelo. No se utilizaron conversaciones ni proyectos reales.
+- [x] `npm test` (163 pruebas), `npm run typecheck`, `npm run build`, `npm run test:mobile` y `git diff --check` pasan después de endurecer la barrera. La prueba móvil cubrió 320, 375, 667 y 1280 px más dos encabezados del editor. Build mantiene una advertencia no bloqueante de chunk JavaScript mayor a 500 kB; se restauraron HTML y bundles estáticos generados.
+- [ ] Completar los ocho casos sintéticos y ampliar a 30–50 preguntas revisadas; el éxito de un caso de abstención no demuestra calidad general ni reemplaza revisión humana. El modelo puede tardar más de 90 s en la VM; medir latencia y memoria en dispositivos físicos.

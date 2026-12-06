@@ -11,6 +11,7 @@
     "test": "tsx --test src/**/*.test.ts",
     "test:mobile": "node scripts/test-mobile.mjs",
     "test:chat-live": "node scripts/test-chat-live.mjs",
+    "evaluate:chat-spanish": "tsx scripts/evaluate-chat-spanish.ts",
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {

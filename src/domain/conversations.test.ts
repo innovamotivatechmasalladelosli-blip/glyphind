@@ -130,3 +130,20 @@ test('no-op para conversaciones sin generaciones interrumpidas', () => {
   const recovered = recoverInterruptedConversations([conversation], 500);
   assert.strictEqual(recovered[0], conversation);
 });
+
+
+test('conserva el alcance de cada mensaje para filtrar historial al cambiar el alcance de conversación', () => {
+  const selectedScope = { mode: 'selected-projects' as const, projectIds: ['p1'] };
+  const withUser = appendConversationMessage(conversationFixture(), {
+    id: 'user-scoped', role: 'user', content: 'Consulta del proyecto seleccionado', createdAt: 200, scope: selectedScope,
+  });
+  const withAssistant = appendConversationMessage(withUser, {
+    id: 'assistant-scoped', role: 'assistant', content: 'Respuesta local', createdAt: 210, scope: selectedScope,
+  });
+  const normalized = normalizeChatConversation(withAssistant);
+  assert.deepEqual(normalized?.messages.map((message) => message.scope), [selectedScope, selectedScope]);
+  assert.equal(normalizeChatConversation({
+    ...withAssistant,
+    messages: [{ id: 'bad-scope', role: 'assistant', content: 'x', createdAt: 1, scope: { mode: 'wide-open', projectIds: [] } }],
+  }), null);
+});

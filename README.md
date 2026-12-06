@@ -36,6 +36,8 @@ Para comprobar el chat y el encabezado del editor en tamaños móviles, instala 
 
 Para comprobar una generación real del chat local, ejecuta `npm run test:chat-live`. Requiere Chromium o Chrome y conexión para descargar los pesos públicos si aún no están en caché; usa sólo una pregunta fija de prueba y falla si observa solicitudes externas distintas de GET/HEAD. Es optativo y no se ejecuta en CI. Si el navegador está en otra ruta, define `CHROME_PATH` antes del comando.
 
+Para medir respuestas en español con proyectos ficticios, ejecuta `npm run evaluate:chat-spanish`. El benchmark prepara un navegador aislado, mide ocho escenarios de respuesta general, consultas entre proyectos, citas, falta de evidencia, contradicciones y límites de contexto. Sólo permite GET/HEAD externos para descargar recursos; rechaza solicitudes externas con los datos sintéticos del corpus y falla si detecta una fuga entre alcances. Requiere Chromium o Chrome y conexión inicial para descargar los modelos locales. No se ejecuta en CI ni lee proyectos reales. Puedes limitarlo con `CHAT_EVAL_CASES=general-math,selected-scope-no-leak` y guardar el informe local con `EVAL_REPORT=/ruta/informe.json`.
+
 Para generar una compilación de producción, incluyendo los artefactos estáticos de GitHub Pages:
 
 ```bash
