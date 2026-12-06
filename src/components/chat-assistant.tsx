@@ -3,6 +3,7 @@ import { appendConversationMessage, createChatConversation, hasConversationConte
 import { createLocalId } from '../domain/ids';
 import type { Project } from '../domain/model';
 import { retrieveProjectContextSemantically } from '../ai/project-context';
+import { buildLocalChatPrompt } from '../ai/chat-prompt';
 import { citationChecksUnavailable, reviewAnswerCitations } from '../ai/citation-review';
 import type { ContextEmbeddingProgress } from '../ai/context-embeddings';
 import { isLocalChatModelReady, prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
@@ -240,16 +241,13 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
         .filter((message) => message.status !== 'generating' && message.content.trim())
         .slice(-8)
         .map(({ role, content }) => ({ role, content }));
-      const contextBlock = context.contextText
-        ? `${context.retrievalMode === 'semantic' ? 'Búsqueda semántica local. ' : 'Búsqueda local por coincidencias de palabras. '}Contexto de proyectos; cita la referencia [n] al final de cada frase que use estos datos:\n${context.contextText}`
-        : current.scope.mode === 'general'
-          ? 'No se seleccionó contexto de proyectos. Responde como asistente general y no afirmes conocer datos privados de Glyphind.'
-          : 'No se encontraron fragmentos relevantes en los proyectos del alcance elegido. Dilo con claridad y no inventes datos de Glyphind.';
-      const prompt: LocalChatMessage[] = [
-        { role: 'system', content: 'Eres el asistente general de Glyphind. Responde en español, con claridad y de forma útil. Para afirmaciones específicas sobre proyectos, usa sólo el contexto entregado y coloca una referencia [n] al final de cada frase que las contenga. No juntes varias afirmaciones del proyecto en una frase con una sola cita. Reconoce cuando falte evidencia. Puedes responder preguntas generales, pero distingue claramente el conocimiento general de los datos de los proyectos. No inventes nombres, fechas ni resultados.' },
-        ...priorMessages,
-        { role: 'user', content: `${contextBlock}\n\nPregunta: ${question}` },
-      ];
+      const prompt = buildLocalChatPrompt({
+        question,
+        priorMessages,
+        scope: current.scope,
+        contextText: context.contextText,
+        retrievalMode: context.retrievalMode,
+      });
       let generatedAnswer = '';
       await streamLocalChat(prompt, (token) => {
         generatedAnswer += token;
