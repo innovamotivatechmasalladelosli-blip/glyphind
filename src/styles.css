@@ -1750,3 +1750,33 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .board-import-actions > span { flex: 1 1 100%; }
   .board-import-actions button { flex: 1 1 145px; }
 }
+
+
+/* Jerarquía más tranquila para el chat y las herramientas compartidas. */
+.chat-privacy-details { margin-top: 8px; color: #5f625b; }
+.chat-privacy-details > summary { width: fit-content; min-height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px; border: 1px solid #e5e9e1; border-radius: 7px; color: #52765c; background: #f8faf6; font-size: 11px; font-weight: 650; cursor: pointer; list-style: none; }
+.chat-privacy-details > summary::-webkit-details-marker { display: none; }
+.chat-privacy-details > summary::before { content: '+'; width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 50%; color: #52765c; background: #eaf2eb; font: 600 12px/1 'DM Sans', sans-serif; }
+.chat-privacy-details[open] > summary::before { content: '−'; }
+.chat-privacy-details > summary:focus-visible { outline: 3px solid rgba(82,139,114,.28); outline-offset: 2px; }
+.chat-privacy-note { margin: 8px 0 0; padding: 9px 2px 0; border-top: 1px solid #efede7; }
+.chat-cloud-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 8px 0 0; padding: 8px 9px; border: 1px solid #e7e8e1; border-radius: 8px; color: #625f57; background: #f7f7f2; }
+.chat-cloud-note > span:first-child { margin: 0; padding: 2px 6px; border-radius: 999px; color: #66645d; background: #ecebe4; font-size: 10px; font-weight: 700; }
+.chat-cloud-note .chat-cloud-note-copy { margin: 0; color: #625f57; font-size: 11px; font-weight: 400; line-height: 1.45; }
+.chat-history-foot { color: #77756d; }
+.workspace-tool-nav { gap: 2px; padding: 5px; background: rgba(255,254,250,.98); box-shadow: 0 6px 24px rgba(34,32,25,.12); }
+.workspace-tool-group-label { padding: 0 7px; color: #88867d; letter-spacing: .07em; }
+.workspace-tool-group-buttons { gap: 2px; }
+.workspace-tool-nav button { padding-right: 11px; padding-left: 11px; transition: color .16s ease, background .16s ease, border-color .16s ease; }
+.workspace-tool-nav button:hover { transform: none; }
+.workspace-tool-panel { box-shadow: 0 14px 42px rgba(32,30,24,.15); }
+@media (max-width: 760px) {
+  .chat-privacy-details > summary { min-height: 44px; }
+}
+@media (max-width: 720px) {
+  .workspace-tool-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; justify-content: stretch; gap: 2px; overflow: visible; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  .workspace-tool-group, .workspace-tool-group-buttons { display: contents; }
+  .workspace-tool-group-label { display: none; }
+  .workspace-tool-nav button { width: 100%; min-width: 0; min-height: 46px; flex: initial; gap: 3px; padding: 3px 1px; border-radius: 8px; font-size: 9px; white-space: normal; }
+  .workspace-tool-nav button > span { font-size: 14px; }
+}
