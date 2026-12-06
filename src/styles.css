@@ -1256,6 +1256,31 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .workspace-history-list strong { display: block; color: #48463f; font-size: 11px; }
 .workspace-history-list time { display: block; margin-top: 4px; color: #98968e; font: 400 9px 'DM Mono', monospace; }
 .workspace-history-list .history-diff { margin-top: 8px; }
+.workspace-command-trigger { border-left: 1px solid var(--line) !important; margin-left: 2px; }
+.workspace-command-trigger kbd { padding: 3px 5px; border: 1px solid #e7e4dc; border-radius: 5px; color: #858278; background: #fff; font: 500 9px 'DM Mono', monospace; }
+.workspace-command-dialog { width: min(620px, calc(100vw - 28px)); max-width: none; max-height: min(78dvh, 720px); margin: 8vh auto 0; padding: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.85); border-radius: 17px; color: #34332f; background: #fffefa; box-shadow: 0 24px 80px rgba(24, 25, 21, .28); font: inherit; }
+.workspace-command-dialog::backdrop { background: rgba(27, 28, 25, .48); backdrop-filter: blur(4px); }
+.workspace-command-shell { display: flex; flex-direction: column; max-height: min(78dvh, 720px); }
+.workspace-command-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 17px 19px 12px; }
+.workspace-command-head h2 { margin: 4px 0 0; color: #292823; font: 800 19px Manrope, sans-serif; letter-spacing: -.4px; }
+.workspace-command-head .icon-button { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; color: #6b6962; background: transparent; font-size: 20px; }
+.workspace-command-search { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0 16px; padding: 0 11px; border: 1px solid #dedbd2; border-radius: 11px; background: #fff; }
+.workspace-command-search > span { color: var(--accent-dark); font-size: 21px; line-height: 1; }
+.workspace-command-search input { width: 100%; min-width: 0; border: 0; outline: none; color: #34332f; background: transparent; font-size: 13px; }
+.workspace-command-search input:focus-visible { outline: 0; }
+.workspace-command-search kbd, .workspace-command-option kbd, .workspace-command-footer kbd { flex: 0 0 auto; padding: 4px 6px; border: 1px solid #e8e5dc; border-radius: 5px; color: #858278; background: #fbfaf7; font: 500 9px 'DM Mono', monospace; white-space: nowrap; }
+.workspace-command-hint { margin: 8px 19px 10px; color: #89877e; font-size: 10px; line-height: 1.45; }
+.workspace-command-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
+.workspace-command-group { padding-top: 4px; }
+.workspace-command-group h3 { margin: 8px 7px 5px; color: #96938a; font: 500 9px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
+.workspace-command-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 8px 10px; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+.workspace-command-option.is-active { border-color: #e8e2d5; background: #f7f5ef; }
+.workspace-command-option.is-disabled { cursor: not-allowed; opacity: .48; }
+.workspace-command-option-copy { display: grid; gap: 3px; min-width: 0; }
+.workspace-command-option-copy strong { color: #3e3c36; font-size: 11px; font-weight: 650; }
+.workspace-command-option-copy small { overflow: hidden; color: #858278; font-size: 10px; line-height: 1.35; text-overflow: ellipsis; }
+.workspace-command-empty { margin: 7px; padding: 18px 12px; border: 1px dashed #e5e1d7; border-radius: 9px; color: #77756d; font-size: 11px; text-align: center; }
+.workspace-command-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid #eeeae1; color: #87857c; background: #fbfaf7; font-size: 9px; }
 @media (max-width: 720px) {
   .workspace-editor-root { padding-bottom: 70px; }
   .workspace-tool-dock { left: 0; bottom: 0; width: 100%; transform: none; gap: 0; }
@@ -1267,6 +1292,12 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
   .workspace-tool-saved { font-size: 8px; }
   .workspace-design-options { gap: 6px; }
   .workspace-accent-choice { min-width: 0; flex: 1 1 45%; padding: 8px; font-size: 10px; }
+  .workspace-command-trigger kbd { display: none; }
+  .workspace-command-dialog { width: calc(100vw - 20px); max-height: min(82dvh, 720px); margin: 7vh auto 0; border-radius: 14px; }
+  .workspace-command-shell { max-height: min(82dvh, 720px); }
+  .workspace-command-head { padding: 14px 14px 10px; }
+  .workspace-command-search { margin-right: 12px; margin-left: 12px; }
+  .workspace-command-hint { margin-right: 14px; margin-left: 14px; }
 }
 /* Asistente de proyectos: conversación local, historial y contexto en una ventana adaptable. */
 .chat-assistant-backdrop { position: fixed; z-index: 2400; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(27, 28, 25, .48); backdrop-filter: blur(5px); }

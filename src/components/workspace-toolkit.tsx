@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../domain/model';
+import type { WorkspaceCommandId, WorkspaceToolId } from '../domain/workspace-commands';
 import { analyzeLocally, localAiModes } from '../ai/localAi';
 import type { LocalAnalysisMode, LocalAnalysisProgress, LocalAnalysisResult } from '../workers/analysis.worker';
 import { addWorkspaceBlock, applyWorkspaceAnalysis, extractWorkspaceText } from '../domain/workspace-tools';
 import { createLocalId } from '../domain/ids';
 import { HistoryDiff } from './history-diff';
+import { WorkspaceCommandPalette } from './workspace-command-palette';
 
-export type WorkspaceToolId = 'content' | 'design' | 'blocks' | 'ai' | 'pages' | 'history';
+export type { WorkspaceToolId } from '../domain/workspace-commands';
 export type WorkspaceHistoryControls = { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void };
 
 const accentOptions = [
@@ -34,10 +36,35 @@ export function WorkspaceToolDock({
   onToast: (message: string) => void;
   history: WorkspaceHistoryControls;
 }) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const tools: WorkspaceToolId[] = ['content', 'design', 'blocks', 'ai', 'pages', 'history'];
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (paletteOpen || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      setPaletteOpen(true);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [paletteOpen]);
+  const runCommand = (id: WorkspaceCommandId) => {
+    if (id === 'add-block') {
+      const result = addWorkspaceBlock(project);
+      if ('error' in result) onToast(result.error);
+      else { onChange(result.project); onToast(result.message); }
+      return;
+    }
+    if (id === 'undo') { history.undo(); return; }
+    if (id === 'redo') { history.redo(); return; }
+    onSelect(id);
+  };
   return <div className="workspace-tool-dock">
     {activeTool && <WorkspaceToolPanel tool={activeTool} project={project} onChange={onChange} onToast={onToast} history={history} />}
-    <nav className="workspace-tool-nav" aria-label="Herramientas disponibles en todos los editores">{tools.map((tool) => <button type="button" key={tool} className={activeTool === tool ? 'is-active' : ''} aria-pressed={activeTool === tool} onClick={() => onSelect(activeTool === tool ? null : tool)}><span aria-hidden="true">{toolSymbols[tool]}</span>{toolLabels[tool]}</button>)}</nav>
+    {paletteOpen && <WorkspaceCommandPalette canUndo={history.canUndo} canRedo={history.canRedo} onRun={runCommand} onClose={() => setPaletteOpen(false)} triggerRef={paletteTriggerRef} />}
+    <nav className="workspace-tool-nav" aria-label="Herramientas disponibles en todos los editores">{tools.map((tool) => <button type="button" key={tool} className={activeTool === tool ? 'is-active' : ''} aria-pressed={activeTool === tool} onClick={() => onSelect(activeTool === tool ? null : tool)}><span aria-hidden="true">{toolSymbols[tool]}</span>{toolLabels[tool]}</button>)}<button type="button" ref={paletteTriggerRef} className="workspace-command-trigger" aria-haspopup="dialog" aria-expanded={paletteOpen} aria-controls="workspace-command-dialog" aria-keyshortcuts="Control+K Meta+K" title="Buscar herramientas y acciones (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}><span aria-hidden="true">⌕</span>Buscar<kbd>⌘K</kbd></button></nav>
   </div>;
 }
 

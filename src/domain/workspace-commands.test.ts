@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildWorkspaceCommands, filterWorkspaceCommands } from './workspace-commands';
+
+test('la paleta ofrece herramientas comunes y acciones frecuentes', () => {
+  const commands = buildWorkspaceCommands(true, false);
+  assert.ok(commands.some((command) => command.id === 'content'));
+  assert.ok(commands.some((command) => command.id === 'ai'));
+  assert.ok(commands.some((command) => command.id === 'add-block'));
+  assert.equal(commands.find((command) => command.id === 'undo')?.disabled, false);
+  assert.equal(commands.find((command) => command.id === 'redo')?.disabled, true);
+});
+
+test('la búsqueda ignora acentos y permite términos en distinto orden', () => {
+  const commands = buildWorkspaceCommands(true, true);
+  assert.deepEqual(filterWorkspaceCommands(commands, 'IA LOCAL').map((command) => command.id), ['ai']);
+  assert.deepEqual(filterWorkspaceCommands(commands, 'anadir tarjeta').map((command) => command.id), ['blocks', 'add-block']);
+  assert.deepEqual(filterWorkspaceCommands(commands, 'cambios deshacer').map((command) => command.id), ['history', 'undo']);
+});
+
+test('la búsqueda vacía devuelve el catálogo completo y una búsqueda sin coincidencias queda vacía', () => {
+  const commands = buildWorkspaceCommands(false, false);
+  assert.equal(filterWorkspaceCommands(commands, '   ').length, commands.length);
+  assert.deepEqual(filterWorkspaceCommands(commands, 'exportar a la nube'), []);
+});
