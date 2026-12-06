@@ -20,6 +20,7 @@ import { AnalysisReview, OutlinePanel } from './components/local-panels';
 import { WorkspaceToolDock, type WorkspaceToolId } from './components/workspace-toolkit';
 import { SemanticDiagramEditor } from './components/semantic-diagram-editor';
 import { UrlProxyConsent } from './components/url-proxy-consent';
+import { ChatAssistant } from './components/chat-assistant';
 import { readTextViaUrlProxy } from './domain/url-proxy-client';
 import './styles.css';
 
@@ -505,6 +506,7 @@ function App() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [showChat, setShowChat] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [modal, setModal] = useState<'new' | 'edit' | null>(null);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
@@ -962,6 +964,8 @@ function App() {
             setToast(`${targetType === 'document' ? 'Documento' : 'Presentación'} creado desde ${source.name}`);
           }}
         />
+        <button className="assistant-launcher" onClick={() => setShowChat(true)} aria-haspopup="dialog"><Icon name="spark" size={16} /> Asistente</button>
+        {showChat && <ChatAssistant projects={projects} onClose={() => setShowChat(false)} onOpenProject={(projectId) => { const target = projects.find((project) => project.id === projectId); if (target) { setShowChat(false); openProject(target); } }} />}
       </div>
     );
   }
@@ -994,7 +998,7 @@ function App() {
         <header className="topbar">
           <button className="icon-button mobile-menu-button" aria-label="Abrir menú" onClick={() => setMobileMenu(true)}><Icon name="menu" /></button>
           <div className="breadcrumbs"><span>Espacio de trabajo</span><span className="breadcrumb-slash">/</span><strong>Proyectos</strong></div>
-          <div className="topbar-actions"><button className="top-new-button" onClick={openNewModal}><Icon name="plus" size={16} /> Nuevo proyecto</button></div>
+          <div className="topbar-actions"><button className="assistant-topbar-button" onClick={() => setShowChat(true)} aria-haspopup="dialog"><Icon name="spark" size={15} /> Asistente</button><button className="top-new-button" onClick={openNewModal}><Icon name="plus" size={16} /> Nuevo proyecto</button></div>
         </header>
 
         <div className="page-wrap">
@@ -1061,6 +1065,7 @@ function App() {
       {combineOpen && <CombineProjectsModal projects={projects} selectedIds={combineIds} outputType={combineType} onToggle={(id) => setCombineIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])} onOutputTypeChange={setCombineType} onSubmit={combineSelectedProjects} onClose={() => setCombineOpen(false)} />}
       {showAiBuilder && <AiBuilderModal question={aiBuilderQuestion} setQuestion={setAiBuilderQuestion} name={aiBuilderName} setName={setAiBuilderName} type={aiBuilderType} setType={setAiBuilderType} text={aiBuilderText} setText={setAiBuilderText} url={aiBuilderUrl} setUrl={(value) => { setAiBuilderUrl(value); setProxyPromptUrl(''); setProxyPromptOpen(false); setAiBuilderError(''); }} mode={aiBuilderMode} setMode={setAiBuilderMode} busy={aiBuilderBusy} progress={aiBuilderProgress} error={aiBuilderError} proxyAvailable={Boolean(proxyPromptUrl && !proxyPromptOpen)} onOpenProxyConsent={() => setProxyPromptOpen(true)} onSubmit={createDiagramFromText} onClose={() => { if (!aiBuilderBusy) setShowAiBuilder(false); }} />}
       {showAiBuilder && proxyPromptUrl && proxyPromptOpen && !aiBuilderBusy && <UrlProxyConsent url={proxyPromptUrl} busy={aiBuilderBusy} error={aiBuilderError} onCancel={() => setProxyPromptOpen(false)} onConfirm={confirmProxyRead} />}
+      {showChat && <ChatAssistant projects={projects} onClose={() => setShowChat(false)} onOpenProject={(projectId) => { const target = projects.find((project) => project.id === projectId); if (target) { setShowChat(false); openProject(target); } }} />}
       {toast && <div className="toast" role="status" aria-live="polite"><span className="toast-check">✓</span>{toast}</div>}
     </div>
   );
