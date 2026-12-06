@@ -608,7 +608,7 @@ function App() {
       if (!mounted) return;
       if (loaded.projects.length) setProjects(loaded.projects);
       setHydrated(true);
-      setStorageMode('indexeddb');
+      setStorageMode(loaded.storageMode);
       setWorkspaceSaveStatus('saved');
       if (loaded.recoveredFromSnapshot) setToast('Se recuperó la última copia local disponible; revisa y exporta un respaldo.');
     }).catch(() => {

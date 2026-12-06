@@ -125,3 +125,13 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 - [x] Cronograma: etiquetas contextuales, foco después de cambios estructurales y reparación de dependencias importadas con referencias inválidas o ciclos; matriz, ciclo y conjuntos presentan semántica mejorada y referencias Venn inválidas se filtran.
 - [x] Inspección manual de escritorio: el borrador del Chat general permaneció guardado tras cerrar y reabrir el chat.
 - [ ] Inspección visual manual en tamaños móviles y prueba física con TalkBack/VoiceOver; no se han probado en esta tanda.
+
+## Cambios y verificación de esta tanda (2026-12-06)
+
+- [x] `loadWorkspace()` devuelve el modo de almacenamiento que realmente pudo leer; la interfaz lo muestra y una prueba cubre el fallback a `localStorage` cuando falla IndexedDB.
+- [x] El Worker de chat consulta `navigator.gpu.requestAdapter()` antes de elegir WebGPU. Sin adaptador, Transformers.js usa su backend predeterminado de CPU/WASM; se quitó la selección explícita `device: 'wasm'`. Hay pruebas unitarias para adaptador ausente, nulo, rechazado y disponible.
+- [x] Prueba real en Chromium: `onnx-community/Qwen2.5-0.5B-Instruct` se preparó y respondió `4` a `2 + 2`. En la captura de red solo hubo solicitudes externas GET a recursos estáticos y de descarga; no hubo POST ni se envió el prompt a un servicio externo.
+- [x] Añadido el comando manual `npm run test:chat-live`, no incluido en CI, y documentado en README. Comprueba la generación real, errores locales y que las solicitudes externas sean de lectura.
+- [x] En esta tanda pasan `npm run typecheck`, `npm test` (141 pruebas), `npm run build` y `npm run test:mobile`.
+- [ ] La muestra de evaluación de calidad en español aún está pendiente; la pregunta `2 + 2` confirma que genera, pero no mide precisión sobre proyectos ni calidad de citas.
+- [ ] En Chromium apareció una advertencia no bloqueante al escribir en Browser Cache (`Cache.put`); no impidió preparar el modelo ni generar la respuesta. Conviene observar la persistencia de la caché en un perfil de navegador normal.

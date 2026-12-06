@@ -1,5 +1,6 @@
 import { TextStreamer, env, pipeline } from '@huggingface/transformers';
 import type { LocalChatMessage, LocalChatProgress } from '../ai/localChat';
+import { hasWebGpuAdapter, type WebGpuAvailabilityProbe } from '../ai/model-backend';
 
 type ProgressEvent = { status?: string; file?: string; progress?: number };
 type GeneratorOptions = {
@@ -49,10 +50,10 @@ function progressFor(event: ProgressEvent): LocalChatProgress {
   };
 }
 
-async function createGenerator(id: number, device: 'webgpu' | 'wasm'): Promise<LocalTextGenerator> {
+async function createGenerator(id: number, device?: 'webgpu'): Promise<LocalTextGenerator> {
   const result = await pipeline('text-generation', MODEL_ID, {
     dtype: 'q4',
-    device,
+    ...(device ? { device } : {}),
     progress_callback: (event: ProgressEvent) => report(id, progressFor(event)),
   });
   return result as unknown as LocalTextGenerator;
@@ -68,16 +69,19 @@ async function prepare(id: number): Promise<void> {
       env.useBrowserCache = true;
       env.allowLocalModels = false;
       report(id, { stage: 'downloading', file: MODEL_ID });
-      const canUseWebGPU = typeof navigator !== 'undefined' && 'gpu' in navigator;
-      if (canUseWebGPU) {
+      const gpu = typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { gpu?: WebGpuAvailabilityProbe }).gpu
+        : undefined;
+      if (await hasWebGpuAdapter(gpu)) {
         try {
           generator = await createGenerator(id, 'webgpu');
         } catch {
           report(id, { stage: 'loading', file: 'WASM (fallback)' });
-          generator = await createGenerator(id, 'wasm');
+          generator = await createGenerator(id);
         }
       } else {
-        generator = await createGenerator(id, 'wasm');
+        report(id, { stage: 'loading', file: 'WASM (CPU)' });
+        generator = await createGenerator(id);
       }
       report(id, { stage: 'ready' });
     })();

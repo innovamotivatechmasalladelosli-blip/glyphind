@@ -55,11 +55,12 @@ async function restoreSnapshotConversations(values: unknown[] | undefined) {
   }
 }
 
-export async function loadWorkspace(): Promise<{ projects: Project[]; recoveredFromSnapshot: boolean }> {
+export async function loadWorkspace(): Promise<{ projects: Project[]; recoveredFromSnapshot: boolean; storageMode: 'indexeddb' | 'localStorage' }> {
   const fallback = readLocalFallback();
   let db: IDBDatabase | undefined;
   let workspace: StoredWorkspace | undefined;
   let snapshots: StoredSnapshot[] = [];
+  let storageMode: 'indexeddb' | 'localStorage' = 'localStorage';
   try {
     const openedDb = await openDb();
     db = openedDb;
@@ -76,6 +77,7 @@ export async function loadWorkspace(): Promise<{ projects: Project[]; recoveredF
     });
     workspace = result.workspace;
     snapshots = result.snapshots;
+    storageMode = 'indexeddb';
   } catch {
     // Se intenta fallback local incluso cuando el activo de IndexedDB falla.
   } finally {
@@ -87,17 +89,17 @@ export async function loadWorkspace(): Promise<{ projects: Project[]; recoveredF
     try {
       const projects = migrateProjects(workspace.projects);
       await restoreSnapshotConversations(candidates[0]?.conversations);
-      return { projects, recoveredFromSnapshot: false };
+      return { projects, recoveredFromSnapshot: false, storageMode };
     } catch { /* busca un snapshot consistente */ }
   }
   for (const snapshot of candidates) {
     try {
       const projects = migrateProjects(snapshot.projects);
       await restoreSnapshotConversations(snapshot.conversations);
-      return { projects, recoveredFromSnapshot: true };
+      return { projects, recoveredFromSnapshot: true, storageMode };
     } catch { /* sigue con el siguiente snapshot */ }
   }
-  return { projects: fallback, recoveredFromSnapshot: false };
+  return { projects: fallback, recoveredFromSnapshot: false, storageMode };
 }
 
 export async function persistWorkspace(projects: Project[], conversations?: ChatConversation[]): Promise<'indexeddb' | 'localStorage'> {

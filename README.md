@@ -34,6 +34,8 @@ npm test
 
 Para comprobar el chat y el encabezado del editor en tamaños móviles, instala Chromium o Chrome y ejecuta `npm run test:mobile`. Si el navegador está en otra ruta, usa `CHROME_PATH=/ruta/al/navegador npm run test:mobile`. La prueba usa un servidor y almacenamiento aislados; no descarga el modelo de IA.
 
+Para comprobar una generación real del chat local, ejecuta `npm run test:chat-live`. Requiere Chromium o Chrome y conexión para descargar los pesos públicos si aún no están en caché; usa sólo una pregunta fija de prueba y falla si observa solicitudes externas distintas de GET/HEAD. Es optativo y no se ejecuta en CI. Si el navegador está en otra ruta, define `CHROME_PATH` antes del comando.
+
 Para generar una compilación de producción, incluyendo los artefactos estáticos de GitHub Pages:
 
 ```bash
