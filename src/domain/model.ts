@@ -1,3 +1,5 @@
+import type { ChatConversation } from './conversations';
+
 export type NodeShape = 'card' | 'circle' | 'pill' | 'diamond' | 'hexagon';
 export type BlockKind = 'text' | 'image' | 'source' | 'table' | 'diagram';
 
@@ -91,7 +93,7 @@ export type Project = {
   data?: ProjectData;
 };
 
-export type WorkspaceEnvelope = { schemaVersion: 1; exportedAt: string; projects: Project[] };
+export type WorkspaceEnvelope = { schemaVersion: 2; exportedAt: string; projects: Project[]; conversations: ChatConversation[] };
 
 const nowIso = () => new Date().toISOString();
 
@@ -193,6 +195,6 @@ export function migrateProjects(input: unknown): Project[] {
   return candidates.filter(Boolean).map(normalizeProject);
 }
 
-export function createWorkspaceEnvelope(projects: Project[]): WorkspaceEnvelope {
-  return { schemaVersion: 1, exportedAt: nowIso(), projects: projects.map(normalizeProject) };
+export function createWorkspaceEnvelope(projects: Project[], conversations: ChatConversation[] = []): WorkspaceEnvelope {
+  return { schemaVersion: 2, exportedAt: nowIso(), projects: projects.map(normalizeProject), conversations };
 }

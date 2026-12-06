@@ -12,6 +12,7 @@ import { formatAdapterRegistry } from './domain/format-adapters';
 import { ensureVennGroups, readCycleData, readMatrixData } from './domain/semantics';
 import { formatSharedDocument, parseShareTarget } from './domain/share-target';
 import { createLocalId } from './domain/ids';
+import { mergeChatConversations, normalizeChatConversation, type ChatConversation } from './domain/conversations';
 import { appendConnectedNode, createConnectorEdge, reconnectConnector } from './domain/connectors';
 import { readFavoriteProjectIds, selectLibraryProjects, toggleFavoriteProject, writeFavoriteProjectIds, type ProjectSort } from './domain/project-library';
 import { moveBoardCard, reorderBoardColumn, toggleDependency } from './domain/board-timeline';
@@ -23,6 +24,7 @@ import { WorkspaceToolDock, type WorkspaceToolId } from './components/workspace-
 import { SemanticDiagramEditor } from './components/semantic-diagram-editor';
 import { UrlProxyConsent } from './components/url-proxy-consent';
 import { ChatAssistant } from './components/chat-assistant';
+import { conversationRepository } from './storage/conversations';
 import { readTextViaUrlProxy } from './domain/url-proxy-client';
 import './styles.css';
 
@@ -476,8 +478,9 @@ function downloadProject(project: Project, format: ExportFormat = 'markdown') {
   downloadFile(body, `${baseName}.md`, 'text/markdown;charset=utf-8');
 }
 
-function downloadWorkspace(projects: Project[]) {
-  const blob = new Blob([JSON.stringify(createWorkspaceEnvelope(projects), null, 2)], { type: 'application/json' });
+async function downloadWorkspace(projects: Project[]) {
+  const conversations = await conversationRepository.list();
+  const blob = new Blob([JSON.stringify(createWorkspaceEnvelope(projects, conversations), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -486,6 +489,7 @@ function downloadWorkspace(projects: Project[]) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+  return conversations.length;
 }
 
 
@@ -625,6 +629,15 @@ function App() {
     const choice = await installPrompt.userChoice;
     if (choice.outcome === 'accepted') setToast('Instalación iniciada');
     setInstallPrompt(null);
+  };
+
+  const exportWorkspaceBackup = async () => {
+    try {
+      const conversationCount = await downloadWorkspace(projects);
+      setToast(`Respaldo descargado con ${projects.length} proyectos y ${conversationCount} conversaciones`);
+    } catch {
+      setToast('No se pudo crear el respaldo local. Intenta de nuevo.');
+    }
   };
 
   useEffect(() => {
@@ -919,7 +932,7 @@ function App() {
     const additionalNotice = additionalFiles > 0 ? ` (se importó este archivo; quedan ${additionalFiles} archivo(s) por importar)` : '';
     if (file.size > 10_000_000) { setToast('El archivo supera el límite de importación de 10 MB.' + additionalNotice); return; }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const raw = String(reader.result);
         const extension = file.name.split('.').pop()?.toLowerCase();
@@ -948,7 +961,24 @@ function App() {
         setProjects(normalized);
         setFilter('all');
         setSearch('');
-        setToast(`${normalized.length} proyectos restaurados con esquema Glyphind v1${additionalNotice}`);
+        if (Array.isArray(parsed?.conversations)) {
+          const importedConversations = (parsed.conversations as unknown[])
+            .map(normalizeChatConversation)
+            .filter((conversation): conversation is ChatConversation => conversation !== null);
+          const existingConversations = await conversationRepository.list();
+          const existingById = new Map(existingConversations.map((conversation) => [conversation.id, conversation]));
+          const mergedConversations = mergeChatConversations(existingConversations, importedConversations);
+          const importedIds = new Set(importedConversations.map((conversation) => conversation.id));
+          const toRestore = mergedConversations.filter((conversation) => {
+            const existing = existingById.get(conversation.id);
+            return importedIds.has(conversation.id) && (!existing || conversation.updatedAt > existing.updatedAt);
+          });
+          await Promise.all(toRestore.map((conversation) => conversationRepository.save(conversation)));
+          await persistWorkspace(normalized, mergedConversations);
+          setToast(`${normalized.length} proyectos restaurados y ${toRestore.length} conversaciones restauradas; se conservaron las versiones locales más recientes${additionalNotice}`);
+        } else {
+          setToast(`${normalized.length} proyectos restaurados con esquema Glyphind v1${additionalNotice}`);
+        }
       } catch (error) {
         setToast((error instanceof Error ? error.message : 'No se pudo importar el archivo') + additionalNotice);
       }
@@ -1004,7 +1034,7 @@ function App() {
           </div>
         </nav>
         <div className="sidebar-bottom">
-          <div className="workspace-actions"><button className="sidebar-action" onClick={() => downloadWorkspace(projects)}><Icon name="arrow" size={14} /> Exportar respaldo</button><button className="sidebar-action" onClick={() => importInputRef.current?.click()}><Icon name="folder" size={14} /> Importar archivo</button><button className="sidebar-action" onClick={() => setShowTemplateManager((open) => !open)}>Plantillas locales ({localTemplates.length})</button><button className="sidebar-action" onClick={() => setShowPluginManager((open) => !open)}>Catálogo de formatos ({formatPlugins.length})</button><input ref={importInputRef} type="file" accept="application/vnd.glyphind+json,application/json,.json,.glyphind,.mmd,.mermaid,.md,.markdown,.excalidraw" hidden onChange={importWorkspace} /></div>
+          <div className="workspace-actions"><button className="sidebar-action" onClick={() => void exportWorkspaceBackup()}><Icon name="arrow" size={14} /> Exportar respaldo</button><button className="sidebar-action" onClick={() => importInputRef.current?.click()}><Icon name="folder" size={14} /> Importar archivo</button><button className="sidebar-action" onClick={() => setShowTemplateManager((open) => !open)}>Plantillas locales ({localTemplates.length})</button><button className="sidebar-action" onClick={() => setShowPluginManager((open) => !open)}>Catálogo de formatos ({formatPlugins.length})</button><input ref={importInputRef} type="file" accept="application/vnd.glyphind+json,application/json,.json,.glyphind,.mmd,.mermaid,.md,.markdown,.excalidraw" hidden onChange={importWorkspace} /></div>
           {showTemplateManager && <section className="local-manager" aria-label="Biblioteca de plantillas"><h3>Biblioteca local</h3><label className="field-label">Nombre de esta plantilla<input value={templateName} onChange={(event) => setTemplateName(event.target.value)} placeholder="Ej. Flujo de aprobación" /></label><button className="sidebar-action" onClick={() => saveCurrentTemplate()}>Guardar proyecto actual como plantilla</button>{localTemplates.map((template) => <div className="local-manager-row" key={template.id}><span>{template.name} · {typeFor(template.type).label}</span><button className="sidebar-action" onClick={() => applyDashboardTemplate(template)}>Aplicar</button><button className="sidebar-action" onClick={() => removeLocalTemplate(template.id)}>Eliminar</button></div>)}</section>}
           {showPluginManager && <section className="local-manager" aria-label="Plugins de formato"><h3>Extensiones registradas</h3><p>Este catálogo guarda metadatos locales únicamente. Los descriptores importados no habilitan funciones de importación/exportación ni ejecutan código; los formatos disponibles siguen siendo los integrados en Glyphind.</p>{formatPlugins.length ? formatPlugins.map((plugin) => <div className="local-manager-row" key={plugin.id}><span>{plugin.name} · .{plugin.extensions.join(', .')} · {plugin.kind}</span><span className="plugin-status">Metadatos · sin ejecución</span><button className="sidebar-action" onClick={() => { const next = formatPlugins.filter((item) => item.id !== plugin.id); writeFormatPlugins(next); setFormatPlugins(next); }}>Eliminar</button></div>) : <p>No hay plugins instalados.</p>}<button className="sidebar-action" onClick={() => importInputRef.current?.click()}>Importar descriptor JSON</button></section>}
           <div className="powered-by">Powered by <strong>InnovA+</strong></div><div className="sidebar-footnote"><span>G</span><span>Glyphind <em>0.1</em></span></div>
@@ -1035,9 +1065,9 @@ function App() {
               <span className="quick-action-icon"><Icon name="folder" size={17} /></span>
               <span><strong>Importar respaldo</strong><small>Continúa desde otro dispositivo</small></span>
             </button>
-            <button className="quick-action" onClick={() => { downloadWorkspace(projects); setToast('Respaldo descargado'); }}>
+            <button className="quick-action" onClick={() => void exportWorkspaceBackup()}>
               <span className="quick-action-icon"><Icon name="arrow" size={17} /></span>
-              <span><strong>Exportar respaldo</strong><small>Guarda una copia local</small></span>
+              <span><strong>Exportar respaldo</strong><small>Proyectos y chats autoguardados</small></span>
             </button>
             <button className="quick-action quick-action-combine" onClick={openCombineModal} disabled={projects.length < 2}>
               <span className="quick-action-icon"><Icon name="copy" size={17} /></span>

@@ -6,7 +6,7 @@ Glyphind es un espacio local-first para convertir texto, páginas web y notas en
 
 El documento Glyphind v1 conserva nodos, relaciones explícitas, páginas, grupos, fuentes, evidencia e historial opcional. Los proyectos creados con la versión anterior (`glyphind-projects-v1`) se migran al abrirse; las conexiones antiguas se convierten en `edges` sin borrar los nodos ni el contenido existente.
 
-La persistencia intenta IndexedDB con snapshots transaccionales y mantiene localStorage como fallback de compatibilidad. El workspace completo se puede descargar como `.glyphind` y cada proyecto admite JSON editable, Markdown, CSV y SVG. Un archivo `.glyphind` se puede importar desde el mismo botón de respaldo.
+La persistencia intenta IndexedDB con snapshots transaccionales y mantiene localStorage como fallback de compatibilidad. El workspace completo se puede descargar como `.glyphind` (respaldo v2), incluidos los chats locales del asistente; los snapshots de recuperación también conservan la copia más reciente de las conversaciones. Al importar, los proyectos se restauran y las conversaciones se fusionan por ID: una copia local más reciente no se reemplaza. Los respaldos anteriores y archivos `.glyphind` de proyecto siguen siendo importables. Cada proyecto admite JSON editable, Markdown, CSV y SVG.
 
 El análisis de fuentes se ejecuta en un Web Worker para no bloquear el canvas. El modo predeterminado usa reglas locales para detectar título, secciones, párrafos, palabras clave, nodos sugeridos y fragmentos de evidencia. Las sugerencias se muestran antes de modificar el documento y el usuario puede aceptarlas o descartarlas.
 

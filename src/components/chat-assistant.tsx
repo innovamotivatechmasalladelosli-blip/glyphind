@@ -6,6 +6,7 @@ import { retrieveProjectContext } from '../ai/project-context';
 import { prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
 import { ConversationAutosaver } from '../storage/conversation-autosave';
 import { conversationRepository } from '../storage/conversations';
+import { persistWorkspaceRecoverySnapshot } from '../storage/workspace';
 
 type Props = {
   projects: Project[];
@@ -50,6 +51,8 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
   const dialogRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -59,6 +62,8 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const autosaver = useMemo(() => new ConversationAutosaver(
     async (conversation) => {
       await conversationRepository.save(conversation);
+      const savedConversations = await conversationRepository.list();
+      await persistWorkspaceRecoverySnapshot(projectsRef.current, savedConversations);
       setSaveState('saved');
     },
     500,
@@ -194,9 +199,11 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
   const removeConversation = async (conversation: ChatConversation) => {
     if (busy || !window.confirm(`¿Eliminar la conversación «${conversation.title}» de este dispositivo?`)) return;
+    autosaver.cancel(conversation.id);
     try {
       await conversationRepository.delete(conversation.id);
-      const remaining = conversations.filter((item) => item.id !== conversation.id);
+      const remaining = await conversationRepository.list();
+      await persistWorkspaceRecoverySnapshot(projectsRef.current, remaining);
       setConversations(remaining);
       setCurrent((selected) => selected?.id === conversation.id ? (remaining[0] ?? createChatConversation()) : selected);
     } catch (deleteError) {

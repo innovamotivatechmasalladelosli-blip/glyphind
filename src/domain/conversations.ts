@@ -115,6 +115,17 @@ export function normalizeChatConversation(value: unknown): ChatConversation | nu
   };
 }
 
+export function mergeChatConversations(existing: ChatConversation[], incoming: unknown[]): ChatConversation[] {
+  const byId = new Map<string, ChatConversation>();
+  for (const value of [...existing, ...incoming]) {
+    const conversation = normalizeChatConversation(value);
+    if (!conversation) continue;
+    const current = byId.get(conversation.id);
+    if (!current || conversation.updatedAt > current.updatedAt) byId.set(conversation.id, conversation);
+  }
+  return [...byId.values()].sort((left, right) => right.updatedAt - left.updatedAt || right.createdAt - left.createdAt);
+}
+
 export function createChatConversation(now = Date.now()): ChatConversation {
   return {
     schemaVersion: 1,

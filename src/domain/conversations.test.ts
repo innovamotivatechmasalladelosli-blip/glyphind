@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendConversationMessage, createChatConversation, hasConversationMessages, normalizeChatConversation, type ChatConversation } from './conversations';
+import { appendConversationMessage, createChatConversation, hasConversationMessages, mergeChatConversations, normalizeChatConversation, type ChatConversation } from './conversations';
 
 function conversationFixture(): ChatConversation {
   return {
@@ -60,4 +60,14 @@ test('normaliza IDs de proyectos repetidos y rechaza datos/versiones inválidas'
   assert.equal(normalizeChatConversation({ ...input, schemaVersion: 2 }), null);
   assert.equal(normalizeChatConversation({ ...input, messages: [{ id: 'm1', role: 'tool', content: 'x', createdAt: 1 }] }), null);
   assert.equal(normalizeChatConversation({ ...input, scope: { mode: 'selected-projects', projectIds: [''] } }), null);
+});
+
+test('fusiona respaldos sin reemplazar conversaciones locales más recientes', () => {
+  const local = { ...conversationFixture(), title: 'Local reciente', updatedAt: 300 };
+  const backupOld = { ...conversationFixture(), title: 'Respaldo anterior', updatedAt: 200 };
+  const backupNew = { ...conversationFixture(), id: 'conversation-new', title: 'Desde respaldo', updatedAt: 250 };
+  const merged = mergeChatConversations([local], [backupOld, backupNew, { id: 'invalido' }]);
+  assert.deepEqual(merged.map(({ id }) => id), ['conversation-test', 'conversation-new']);
+  assert.equal(merged[0].title, 'Local reciente');
+  assert.equal(merged[1].title, 'Desde respaldo');
 });

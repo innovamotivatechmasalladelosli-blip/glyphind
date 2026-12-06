@@ -1,5 +1,7 @@
+import { mergeChatConversations, type ChatConversation } from '../domain/conversations';
 import { migrateProjects, type Project } from '../domain/model';
 import { recoverableSnapshots } from './recovery';
+import { conversationRepository } from './conversations';
 
 const DB_NAME = 'glyphind-local-first';
 const DB_VERSION = 1;
@@ -7,7 +9,7 @@ const ACTIVE_KEY = 'active-workspace';
 const LEGACY_KEY = 'glyphind-projects-v1';
 
 type StoredWorkspace = { key: string; savedAt: number; projects: Project[] };
-type StoredSnapshot = { id: string; savedAt: number; projects: Project[] };
+type StoredSnapshot = { id: string; savedAt: number; projects: Project[]; conversations?: unknown[] };
 
 function canUseIndexedDb() {
   return typeof window !== 'undefined' && 'indexedDB' in window;
@@ -33,6 +35,23 @@ function readLocalFallback(): Project[] {
     return raw ? migrateProjects(JSON.parse(raw)) : [];
   } catch {
     return [];
+  }
+}
+
+async function restoreSnapshotConversations(values: unknown[] | undefined) {
+  if (!values?.length) return;
+  try {
+    const existing = await conversationRepository.list();
+    const merged = mergeChatConversations(existing, values);
+    const currentById = new Map(existing.map((conversation) => [conversation.id, conversation]));
+    for (const conversation of merged) {
+      const current = currentById.get(conversation.id);
+      if (!current || conversation.updatedAt > current.updatedAt) {
+        try { await conversationRepository.save(conversation); } catch { /* La recuperación de proyectos sigue disponible aunque falle el almacén de chats. */ }
+      }
+    }
+  } catch {
+    // Los proyectos deben poder recuperarse aunque el almacén separado de conversaciones no responda.
   }
 }
 
@@ -63,38 +82,86 @@ export async function loadWorkspace(): Promise<{ projects: Project[]; recoveredF
     db?.close();
   }
 
+  const candidates = recoverableSnapshots<Project>(snapshots) as unknown as StoredSnapshot[];
   if (Array.isArray(workspace?.projects)) {
-    try { return { projects: migrateProjects(workspace.projects), recoveredFromSnapshot: false }; } catch { /* busca un snapshot consistente */ }
+    try {
+      const projects = migrateProjects(workspace.projects);
+      await restoreSnapshotConversations(candidates[0]?.conversations);
+      return { projects, recoveredFromSnapshot: false };
+    } catch { /* busca un snapshot consistente */ }
   }
-  for (const snapshot of recoverableSnapshots<Project>(snapshots)) {
-    try { return { projects: migrateProjects(snapshot.projects), recoveredFromSnapshot: true }; } catch { /* sigue con el siguiente snapshot */ }
+  for (const snapshot of candidates) {
+    try {
+      const projects = migrateProjects(snapshot.projects);
+      await restoreSnapshotConversations(snapshot.conversations);
+      return { projects, recoveredFromSnapshot: true };
+    } catch { /* sigue con el siguiente snapshot */ }
   }
   return { projects: fallback, recoveredFromSnapshot: false };
 }
 
-export async function persistWorkspace(projects: Project[]): Promise<'indexeddb' | 'localStorage'> {
+export async function persistWorkspace(projects: Project[], conversations?: ChatConversation[]): Promise<'indexeddb' | 'localStorage'> {
   const normalized = migrateProjects(projects);
+  let savedConversations = conversations;
+  if (!savedConversations) {
+    try { savedConversations = await conversationRepository.list(); } catch { savedConversations = []; }
+  }
   try {
     window.localStorage.setItem(LEGACY_KEY, JSON.stringify(normalized));
   } catch {
     // IndexedDB puede seguir teniendo espacio aunque localStorage esté lleno.
   }
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDb();
+    db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const savedAt = Date.now();
-      const snapshot: StoredSnapshot = { id: `snapshot-${savedAt}-${Math.random().toString(36).slice(2, 7)}`, savedAt, projects: normalized };
-      const transaction = db.transaction(['workspace', 'snapshots'], 'readwrite');
+      const snapshot: StoredSnapshot = {
+        id: `snapshot-${savedAt}-${Math.random().toString(36).slice(2, 7)}`,
+        savedAt,
+        projects: normalized,
+        conversations: savedConversations,
+      };
+      const transaction = db!.transaction(['workspace', 'snapshots'], 'readwrite');
       transaction.objectStore('snapshots').put(snapshot);
       transaction.objectStore('workspace').put({ key: ACTIVE_KEY, savedAt, projects: normalized } satisfies StoredWorkspace);
       transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo escribir el snapshot'));
       transaction.oncomplete = () => resolve();
     });
     await trimSnapshots(db);
-    db.close();
     return 'indexeddb';
   } catch {
     return 'localStorage';
+  } finally {
+    db?.close();
+  }
+}
+
+export async function persistWorkspaceRecoverySnapshot(projects: Project[], conversations: ChatConversation[]) {
+  const normalized = migrateProjects(projects);
+  let db: IDBDatabase | undefined;
+  try {
+    db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db!.transaction('snapshots', 'readwrite');
+      const store = transaction.objectStore('snapshots');
+      const request = store.getAll();
+      request.onsuccess = () => {
+        const latest = (recoverableSnapshots<Project>(request.result as StoredSnapshot[]) as unknown as StoredSnapshot[])[0];
+        const savedAt = latest?.savedAt ?? Date.now();
+        store.put(latest
+          ? { ...latest, conversations }
+          : { id: `snapshot-${savedAt}-${Math.random().toString(36).slice(2, 7)}`, savedAt, projects: normalized, conversations });
+      };
+      request.onerror = () => reject(request.error ?? new Error('No se pudieron leer los snapshots'));
+      transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo guardar el snapshot de conversaciones'));
+      transaction.oncomplete = () => resolve();
+    });
+    await trimSnapshots(db);
+  } catch {
+    // El historial tiene su propio autoguardado; la copia de recuperación del workspace es una protección adicional.
+  } finally {
+    db?.close();
   }
 }
 
