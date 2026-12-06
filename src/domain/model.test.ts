@@ -71,10 +71,12 @@ test('crea respaldo v2 reversible con proyectos y conversaciones locales', () =>
   assert.equal(migrateProjects({ schemaVersion: 1, exportedAt: '2026-01-01T00:00:00.000Z', projects: [project] }).length, 1);
 });
 
-test('conserva las propiedades opcionales de tarjetas del tablero al normalizar proyectos', () => {
+test('conserva propiedades operativas y vínculo al origen de tarjetas del tablero al normalizar proyectos', () => {
   const project = normalizeProject({
     id: 'board-properties', name: 'Seguimiento', type: 'board',
-    data: { board: [{ id: 'todo', title: 'Por hacer', cards: [{ id: 'task-1', title: 'Preparar entrega', detail: 'Revisar material', priority: 'high', dueDate: '2026-12-12', assignee: 'Ana', labels: ['cliente', 'entrega'] }] }] },
+    data: { board: [{ id: 'todo', title: 'Por hacer', cards: [{ id: 'task-1', title: 'Preparar entrega', detail: 'Revisar material', priority: 'high', dueDate: '2026-12-12', assignee: 'Ana', labels: ['cliente', 'entrega'], sourceType: 'document-task', sourceProjectId: 'brief-1', sourceRefId: 'page-1:line-8', sourceLabel: 'Documento · Brief · Página 1 · línea 8' }] }] },
   });
-  assert.deepEqual(project.data?.board?.[0].cards[0], { id: 'task-1', title: 'Preparar entrega', detail: 'Revisar material', priority: 'high', dueDate: '2026-12-12', assignee: 'Ana', labels: ['cliente', 'entrega'] });
+  const card = { id: 'task-1', title: 'Preparar entrega', detail: 'Revisar material', priority: 'high', dueDate: '2026-12-12', assignee: 'Ana', labels: ['cliente', 'entrega'], sourceType: 'document-task', sourceProjectId: 'brief-1', sourceRefId: 'page-1:line-8', sourceLabel: 'Documento · Brief · Página 1 · línea 8' };
+  assert.deepEqual(project.data?.board?.[0].cards[0], card);
+  assert.deepEqual(migrateProjects(createWorkspaceEnvelope([project]))[0].data?.board?.[0].cards[0], card);
 });

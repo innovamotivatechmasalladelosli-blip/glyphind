@@ -129,6 +129,48 @@ try {
     await context.close();
     console.log(`✓ Tablero móvil, filtros y exportación completa: ${width}px`);
   }
+
+  for (const width of [320, 375]) {
+    const context = await browser.newContext({ viewport: { width, height: 667 }, isMobile: true, hasTouch: true, acceptDownloads: true });
+    const page = await context.newPage();
+    const projects = [
+      { schemaVersion: 1, id: 'canvas-source', name: 'Plan de lanzamiento', type: 'flow', updated: 1, nodes: [{ id: 'validate', label: 'Validar con clientes', detail: 'Hablar con tres usuarios', x: 42, y: 38, tone: 'blue' }], edges: [], groups: [], pages: [], sources: [] },
+      { schemaVersion: 1, id: 'document-source', name: 'Minuta de producto', type: 'document', updated: 1, nodes: [], edges: [], groups: [], pages: [], sources: [], data: { documentPages: [{ id: 'meeting-page', title: 'Acuerdos', content: '# Acuerdos\n- [ ] Enviar propuesta\n- [x] Revisar presupuesto' }], document: '# Acuerdos\n- [ ] Enviar propuesta\n- [x] Revisar presupuesto' } },
+      { schemaVersion: 1, id: 'linked-board', name: 'Tablero vinculado', type: 'board', updated: 1, nodes: [], edges: [], groups: [], pages: [], sources: [], data: { board: [{ id: 'backlog', title: 'Entrada', cards: [] }, { id: 'progress', title: 'En progreso', cards: [] }] } },
+    ];
+    await context.addInitScript((seed) => localStorage.setItem('glyphind-projects-v1', JSON.stringify(seed)), projects);
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.locator('.project-row').filter({ hasText: 'Tablero vinculado' }).locator('.project-main').click();
+    await page.locator('.board-source-import > summary').click();
+    const sourcePicker = page.getByLabel('Elegir canvas o documento de origen');
+    await sourcePicker.selectOption('canvas-source');
+    const canvasCandidate = page.locator('.board-import-item').filter({ hasText: 'Validar con clientes' });
+    await canvasCandidate.locator('input').check();
+    await page.getByRole('button', { name: 'Agregar como tareas' }).click();
+    await page.getByLabel('Título de tarjeta Validar con clientes en Entrada').waitFor();
+    assert.equal(await page.locator('.board-card-source').filter({ hasText: 'Canvas · Plan de lanzamiento' }).count(), 1, `${width}px: la tarea del canvas debe conservar su origen`);
+    await sourcePicker.selectOption('document-source');
+    const documentCandidate = page.locator('.board-import-item').filter({ hasText: 'Enviar propuesta' });
+    await documentCandidate.locator('input').check();
+    assert.equal(await page.locator('.board-import-item').filter({ hasText: 'Revisar presupuesto' }).count(), 0, `${width}px: no se deben importar casillas ya marcadas`);
+    await page.getByRole('button', { name: 'Agregar como tareas' }).click();
+    await page.getByLabel('Título de tarjeta Enviar propuesta en Entrada').waitFor();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Descargar/ }).click();
+    await page.getByRole('button', { name: 'CSV de elementos' }).click();
+    const download = await downloadPromise;
+    const csv = await readFile(await download.path(), 'utf8');
+    assert.match(csv, /Minuta de producto/);
+    assert.match(csv, /Origen/);
+    await sourcePicker.selectOption('canvas-source');
+    assert.equal(await page.locator('.board-import-item').filter({ hasText: 'Validar con clientes' }).locator('input').isDisabled(), true, `${width}px: el mismo nodo no debe importarse dos veces`);
+    const sourceButton = page.locator('.board-card-source').filter({ hasText: 'Canvas · Plan de lanzamiento' }).getByRole('button', { name: 'Abrir origen' });
+    await sourceButton.click();
+    await page.getByRole('heading', { name: 'Plan de lanzamiento', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px: el flujo vinculado no debe desbordar horizontalmente`);
+    await context.close();
+    console.log(`✓ Importación de tareas con origen navegable: ${width}px`);
+  }
 } finally {
   await browser?.close();
   await server.close();

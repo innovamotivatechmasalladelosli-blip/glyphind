@@ -1709,3 +1709,44 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 
 .project-type-help { margin: 5px 0 10px; color: #625f57; font-size: 11px; line-height: 1.45; font-weight: 400; }
+
+/* Importación de trabajo real desde canvas y documentos al tablero. */
+.board-source-import { margin: 0 0 14px; border: 1px solid #d9e5dc; border-radius: 11px; background: #f7fbf7; }
+.board-source-import > summary { min-height: 44px; padding: 12px 14px; color: #315b40; font-size: 13px; font-weight: 750; cursor: pointer; }
+.board-source-import[open] > summary { border-bottom: 1px solid #d9e5dc; }
+.board-source-import-body { display: grid; gap: 12px; padding: 13px; }
+.board-source-import-body > p { margin: 0; color: #5f625b; font-size: 11px; line-height: 1.5; }
+.board-source-import-body code { padding: 1px 4px; border-radius: 4px; color: #3c5140; background: #edf3ed; font: 0.95em ui-monospace, SFMono-Regular, Menlo, monospace; }
+.board-import-empty { padding: 10px; border-radius: 8px; background: #fffefa; }
+.board-import-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.board-import-controls label { display: grid; gap: 5px; color: #565b53; font-size: 11px; font-weight: 700; }
+.board-import-controls select { width: 100%; min-width: 0; min-height: 42px; padding: 7px 10px; border: 1px solid #d8ddd5; border-radius: 8px; color: #393832; background: #fffefa; font: 500 12px 'DM Sans', sans-serif; }
+.board-import-list { display: grid; max-height: 340px; overflow: auto; border: 1px solid #e2e5df; border-radius: 9px; background: #fffefa; }
+.board-import-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 9px; padding: 10px; border-bottom: 1px solid #efeee9; cursor: pointer; }
+.board-import-item:last-child { border-bottom: 0; }
+.board-import-item > input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: #357b5a; }
+.board-import-item > span { display: grid; min-width: 0; gap: 3px; }
+.board-import-item strong { overflow-wrap: anywhere; color: #373832; font-size: 12px; }
+.board-import-item small { overflow-wrap: anywhere; color: #73776e; font-size: 10px; line-height: 1.45; }
+.board-import-item small.board-import-detail { color: #555951; }
+.board-import-item em { color: #67826d; font-size: 10px; font-style: normal; font-weight: 700; }
+.board-import-item.is-imported { background: #f6f8f4; cursor: default; }
+.board-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-import-actions button { min-height: 40px; }
+.board-import-actions > span { margin-right: auto; color: #5f625b; font-size: 11px; }
+.board-import-warning { padding: 8px 10px; border-radius: 7px; color: #8b4a37 !important; background: #fff0e9; }
+.board-card-source { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid #f0eee8; }
+.board-card-source > span { overflow-wrap: anywhere; color: #68776b; font-size: 10px; line-height: 1.4; }
+.board-card-source button { align-self: flex-start; min-height: 34px; padding: 5px 8px; border: 1px solid #dbe5dc; border-radius: 7px; color: #315b40; background: #f7fbf7; font-size: 10px; font-weight: 700; }
+.board-card-source small { color: #8b4a37; font-size: 10px; }
+@media (max-width: 760px) {
+  .board-source-import > summary { min-height: 46px; padding: 13px; font-size: 12px; }
+  .board-import-controls { grid-template-columns: 1fr; }
+  .board-import-controls select { min-height: 46px; font-size: 16px; }
+  .board-import-item { grid-template-columns: 26px minmax(0, 1fr); padding: 10px 9px; }
+  .board-import-item > input { width: 20px; height: 20px; }
+  .board-import-item em { grid-column: 2; }
+  .board-import-actions button, .board-card-source button { min-height: 44px; }
+  .board-import-actions > span { flex: 1 1 100%; }
+  .board-import-actions button { flex: 1 1 145px; }
+}

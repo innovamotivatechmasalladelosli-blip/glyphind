@@ -20,6 +20,11 @@ test('busca por responsable y etiquetas, ignorando acentos y mayúsculas', () =>
   assert.deepEqual(filterBoardCards(cards, 'ANA CLIENTE'), [cards[0], cards[2]]);
 });
 
+test('busca por el nombre del canvas o documento de origen', () => {
+  const linked = { id: 'linked', title: 'Revisar idea', detail: '', sourceLabel: 'Canvas · Plan de lanzamiento · Revisar idea' };
+  assert.deepEqual(filterBoardCards([linked], 'lanzamiento'), [linked]);
+});
+
 test('filtra por prioridad alta y por tareas sin prioridad', () => {
   assert.deepEqual(filterBoardCards(cards, '', { priority: 'high' }, today), [cards[0]]);
   assert.deepEqual(filterBoardCards(cards, '', { priority: 'none' }, today), [cards[3]]);

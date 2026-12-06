@@ -39,6 +39,7 @@ export function filterBoardCards(
       card.title,
       card.detail,
       card.assignee,
+      card.sourceLabel,
       ...(card.labels ?? []),
       card.priority === 'high' ? 'alta prioridad urgente' : card.priority === 'medium' ? 'prioridad media normal' : card.priority === 'low' ? 'prioridad baja' : '',
       card.dueDate,
