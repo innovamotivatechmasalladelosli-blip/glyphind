@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeProject, type Project } from '../domain/model';
-import { retrieveProjectContext } from './project-context';
+import { retrieveProjectContext, retrieveProjectContextFromSemanticScores } from './project-context';
 
 function project(input: Record<string, unknown>): Project {
   return normalizeProject({
@@ -62,7 +62,33 @@ test('respeta selected-projects y no mezcla proyectos fuera del alcance', () => 
 
 test('general no devuelve contexto ni citas aunque haya coincidencias', () => {
   const fixture = project({ nodes: [{ id: 'n', label: 'Tema importante', detail: '' }] });
-  assert.deepEqual(retrieveProjectContext('importante', [fixture], { mode: 'general', projectIds: [] }), { contextText: '', citations: [] });
+  assert.deepEqual(retrieveProjectContext('importante', [fixture], { mode: 'general', projectIds: [] }), { contextText: '', citations: [], retrievalMode: 'none' });
+});
+
+test('la búsqueda semántica puede recuperar una evidencia sin coincidencias léxicas', () => {
+  const fixture = project({ nodes: [{ id: 'health', label: 'Hábitos saludables', detail: 'Caminar cada mañana mejora el bienestar.' }] });
+  const result = retrieveProjectContextFromSemanticScores('actividad física cotidiana', [fixture], scopeAll, [0.08, 0.74]);
+  assert.equal(result.retrievalMode, 'semantic');
+  assert.match(result.contextText, /Caminar cada mañana/);
+  assert.equal(result.citations[0]?.nodeId, 'health');
+});
+
+test('divide documentos largos en fragmentos citables y conserva contenido tardío', () => {
+  const filler = 'Contenido general de la investigación y decisiones del equipo. '.repeat(55);
+  const fixture = project({ data: { documentPages: [{ id: 'doc-long', title: 'Notas', content: `${filler}La recomendación final es usar accesibilidad por voz.` }] } });
+  const result = retrieveProjectContext('recomendación accesible por voz', [fixture], scopeAll, { maxResults: 30 });
+  assert.ok(result.citations.some((citation) => citation.nodeId === 'doc-long' && citation.excerpt?.includes('accesibilidad por voz')));
+});
+
+test('indexa los grupos y las pertenencias de un diagrama Venn', () => {
+  const fixture = project({
+    nodes: [{ id: 'n1', label: 'Caminar al aire libre', detail: '' }],
+    groups: [{ id: 'group-outdoors', label: 'Actividades en naturaleza', nodeIds: ['n1'] }],
+  });
+  const result = retrieveProjectContext('naturaleza', [fixture], scopeAll);
+  assert.ok(result.contextText.includes('Grupo: Actividades en naturaleza'));
+  assert.ok(result.contextText.includes('Caminar al aire libre'));
+  assert.ok(result.citations.some((citation) => citation.nodeId === 'group-outdoors'));
 });
 
 test('prioriza coincidencias múltiples y limita resultados y caracteres de forma determinista', () => {

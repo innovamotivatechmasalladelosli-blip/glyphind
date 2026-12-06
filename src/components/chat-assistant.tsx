@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { appendConversationMessage, createChatConversation, hasConversationMessages, type ChatConversation, type ConversationMessage, type ConversationScope } from '../domain/conversations';
+import { appendConversationMessage, createChatConversation, hasConversationContent, type ChatConversation, type CitationCheck, type ConversationMessage, type ConversationScope } from '../domain/conversations';
 import { createLocalId } from '../domain/ids';
 import type { Project } from '../domain/model';
-import { retrieveProjectContext } from '../ai/project-context';
+import { retrieveProjectContextSemantically } from '../ai/project-context';
+import { citationChecksUnavailable, reviewAnswerCitations } from '../ai/citation-review';
+import type { ContextEmbeddingProgress } from '../ai/context-embeddings';
 import { prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
 import { ConversationAutosaver } from '../storage/conversation-autosave';
 import { conversationRepository } from '../storage/conversations';
@@ -36,8 +38,32 @@ const modelProgressLabel = (progress: LocalChatProgress) => {
   return 'Modelo listo';
 };
 
+const contextProgressLabel = (progress: ContextEmbeddingProgress) => {
+  if (progress.stage === 'downloading') return `Descargando modelo semántico local${progress.progress !== undefined ? ` · ${Math.round(progress.progress)}%` : '…'}`;
+  if (progress.stage === 'loading') return 'Preparando búsqueda semántica local…';
+  return `Buscando y revisando contexto local${progress.progress !== undefined ? ` · ${Math.round(progress.progress)}%` : '…'}`;
+};
+
 function updateMessage(conversation: ChatConversation, messageId: string, update: (message: ConversationMessage) => ConversationMessage): ChatConversation {
   return { ...conversation, updatedAt: Date.now(), messages: conversation.messages.map((message) => message.id === messageId ? update(message) : message) };
+}
+
+function normalizeConversationSearch(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-MX');
+}
+
+function conversationSearchText(conversation: ChatConversation, projects: Project[]): string {
+  const projectNames = conversation.scope.mode === 'all-projects'
+    ? projects.map((project) => project.name)
+    : conversation.scope.mode === 'selected-projects'
+      ? projects.filter((project) => conversation.scope.projectIds.includes(project.id)).map((project) => project.name)
+      : [];
+  return [
+    conversation.title,
+    conversation.draft,
+    ...projectNames,
+    ...conversation.messages.flatMap((message) => [message.content, ...(message.citations ?? []).flatMap((citation) => [citation.label, citation.excerpt])]),
+  ].filter(Boolean).join(' ');
 }
 
 export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
@@ -48,7 +74,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [modelProgress, setModelProgress] = useState('');
   const [modelError, setModelError] = useState('');
   const [error, setError] = useState('');
-  const [draft, setDraft] = useState('');
+  const [conversationSearch, setConversationSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const projectsRef = useRef(projects);
@@ -95,7 +121,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
   useEffect(() => {
     if (!current) return;
-    if (!hasConversationMessages(current)) {
+    if (!hasConversationContent(current)) {
       autosaver.cancel(current.id);
       setSaveState('draft');
       return;
@@ -107,6 +133,17 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
       return next.sort((left, right) => right.updatedAt - left.updatedAt);
     });
   }, [current, autosaver]);
+
+  useEffect(() => {
+    const flushPending = () => { void autosaver.flush().catch(() => undefined); };
+    const flushWhenHidden = () => { if (document.visibilityState === 'hidden') flushPending(); };
+    window.addEventListener('pagehide', flushPending);
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      window.removeEventListener('pagehide', flushPending);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+    };
+  }, [autosaver]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -146,13 +183,12 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
   const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
-    const question = draft.trim();
+    const question = current?.draft?.trim() ?? '';
     if (!current || !question || busy || modelState !== 'ready') return;
     if (current.scope.mode === 'selected-projects' && current.scope.projectIds.length === 0) {
       setError('Selecciona al menos un proyecto o cambia el alcance de la conversación.');
       return;
     }
-    setDraft('');
     setError('');
     setBusy(true);
     const userMessage: ConversationMessage = { id: createLocalId('message'), role: 'user', content: question, createdAt: Date.now() };
@@ -161,33 +197,52 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     const withAssistant = appendConversationMessage(withUser, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now(), status: 'generating' });
     setCurrent(withAssistant);
     try {
-      const context = retrieveProjectContext(question, projects, current.scope);
+      const recentProjectQuestions = current.messages
+        .filter((message) => message.role === 'user' && message.status !== 'error' && message.content.trim())
+        .slice(-2)
+        .map((message) => message.content.trim());
+      const contextQuery = [...recentProjectQuestions, question].join('\n');
+      const context = await retrieveProjectContextSemantically(contextQuery, projects, current.scope, (progress) => setModelProgress(contextProgressLabel(progress)));
       const priorMessages: LocalChatMessage[] = current.messages
         .filter((message) => message.status !== 'generating' && message.content.trim())
         .slice(-8)
         .map(({ role, content }) => ({ role, content }));
       const contextBlock = context.contextText
-        ? `Contexto local de proyectos; cita las referencias [n] cuando uses estos datos:\n${context.contextText}`
+        ? `${context.retrievalMode === 'semantic' ? 'Búsqueda semántica local. ' : 'Búsqueda local por coincidencias de palabras. '}Contexto de proyectos; cita la referencia [n] al final de cada frase que use estos datos:\n${context.contextText}`
         : current.scope.mode === 'general'
           ? 'No se seleccionó contexto de proyectos. Responde como asistente general y no afirmes conocer datos privados de Glyphind.'
           : 'No se encontraron fragmentos relevantes en los proyectos del alcance elegido. Dilo con claridad y no inventes datos de Glyphind.';
       const prompt: LocalChatMessage[] = [
-        { role: 'system', content: 'Eres el asistente general de Glyphind. Responde en español, con claridad y de forma útil. Para afirmaciones sobre proyectos, usa sólo el contexto entregado, cita con [1], [2], etc. y reconoce cuando falte evidencia. Puedes responder preguntas generales, pero distingue claramente el conocimiento general de los datos de los proyectos. No inventes nombres, fechas ni resultados.' },
+        { role: 'system', content: 'Eres el asistente general de Glyphind. Responde en español, con claridad y de forma útil. Para afirmaciones específicas sobre proyectos, usa sólo el contexto entregado y coloca una referencia [n] al final de cada frase que las contenga. No juntes varias afirmaciones del proyecto en una frase con una sola cita. Reconoce cuando falte evidencia. Puedes responder preguntas generales, pero distingue claramente el conocimiento general de los datos de los proyectos. No inventes nombres, fechas ni resultados.' },
         ...priorMessages,
         { role: 'user', content: `${contextBlock}\n\nPregunta: ${question}` },
       ];
+      let generatedAnswer = '';
       await streamLocalChat(prompt, (token) => {
+        generatedAnswer += token;
         setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({ ...message, content: message.content + token })) : conversation);
       }, (progress) => {
         if (progress.stage === 'generating') setModelProgress(modelProgressLabel(progress));
       });
+      const finalAnswer = generatedAnswer.trim() || 'No pude producir una respuesta útil con el contexto disponible. Intenta reformular la pregunta.';
+      let citationChecks: CitationCheck[] | undefined;
+      if (context.citations.length && context.retrievalMode === 'semantic') {
+        try {
+          citationChecks = await reviewAnswerCitations(finalAnswer, context.citations, (progress) => setModelProgress(contextProgressLabel(progress)));
+        } catch {
+          citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
+        }
+      } else if (context.citations.length) {
+        citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
+      }
       setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
         ...message,
         status: 'complete',
         citations: context.citations,
-        content: message.content.trim() || 'No pude producir una respuesta útil con el contexto disponible. Intenta reformular la pregunta.',
+        ...(citationChecks ? { citationChecks } : {}),
+        content: finalAnswer,
       })) : conversation);
-      setModelProgress('Respuesta generada localmente; el contenido del proyecto no salió del dispositivo.');
+      setModelProgress(`Respuesta generada localmente; el contenido del proyecto no salió del dispositivo.${context.retrievalMode === 'lexical' ? ' La búsqueda semántica no estuvo disponible; se usaron coincidencias de palabras.' : ''}`);
     } catch (generationError) {
       const message = generationError instanceof Error ? generationError.message : 'No se pudo generar la respuesta.';
       setError(message);
@@ -247,6 +302,12 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   }, []);
 
   const currentMessages = current?.messages ?? [];
+  const currentDraft = current?.draft ?? '';
+  const searchTerms = normalizeConversationSearch(conversationSearch).trim().split(/\s+/).filter(Boolean);
+  const visibleConversations = useMemo(() => conversations.filter((conversation) => {
+    const searchable = normalizeConversationSearch(conversationSearchText(conversation, projects));
+    return searchTerms.every((term) => searchable.includes(term));
+  }), [conversations, conversationSearch, projects]);
   const scopeLabel = current?.scope.mode === 'all-projects' ? 'Todos los proyectos' : current?.scope.mode === 'selected-projects' ? `${current.scope.projectIds.length} proyectos seleccionados` : 'Chat general';
 
   return (
@@ -259,19 +320,25 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
         <div className="chat-assistant-layout">
           <aside className="chat-history" aria-label="Historial de conversaciones">
-            <button className="chat-new-button" onClick={startNewConversation} disabled={busy}><AssistantIcon name="plus" size={14} /> Nueva conversación</button>
-            <div className="chat-history-title"><span>Conversaciones</span><small>{conversations.length}</small></div>
+            <div className="chat-history-actions">
+              <button className="chat-new-button" onClick={startNewConversation} disabled={busy}><AssistantIcon name="plus" size={14} /> Nueva conversación</button>
+              <label className="chat-history-search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Buscar en conversaciones guardadas" placeholder="Buscar conversaciones…" value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} /></label>
+            </div>
+            <div className="chat-history-title"><span>Conversaciones</span><small>{conversationSearch ? `${visibleConversations.length}/${conversations.length}` : conversations.length}</small></div>
             <div className="chat-history-list">
-              {conversations.map((conversation) => (
+              {visibleConversations.map((conversation) => {
+                const displayTitle = conversation.title === 'Nueva conversación' && conversation.draft?.trim() ? conversation.draft.trim().slice(0, 80) : conversation.title || 'Nueva conversación';
+                return (
                 <div className={`chat-history-row ${current?.id === conversation.id ? 'is-active' : ''}`} key={conversation.id}>
-                  <button onClick={() => selectConversation(conversation)} disabled={busy} title={conversation.title}>
-                    <strong>{conversation.title || 'Nueva conversación'}</strong>
-                    <small>{conversation.messages.length} mensajes · {new Date(conversation.updatedAt).toLocaleDateString('es-MX')}</small>
+                  <button onClick={() => selectConversation(conversation)} disabled={busy} title={displayTitle}>
+                    <strong>{displayTitle}</strong>
+                    <small>{conversation.messages.length ? `${conversation.messages.length} mensajes` : conversation.draft ? 'Borrador sin enviar' : 'Sin mensajes'} · {new Date(conversation.updatedAt).toLocaleDateString('es-MX')}</small>
                   </button>
-                  <button className="chat-delete-button" onClick={() => void removeConversation(conversation)} disabled={busy} aria-label={`Eliminar ${conversation.title}`} title="Eliminar conversación"><AssistantIcon name="trash" size={13} /></button>
+                  <button className="chat-delete-button" onClick={() => void removeConversation(conversation)} disabled={busy} aria-label={`Eliminar ${displayTitle}`} title="Eliminar conversación"><AssistantIcon name="trash" size={13} /></button>
                 </div>
-              ))}
+              );})}
               {conversations.length === 0 && <p className="chat-history-empty">Tus chats se guardarán en este dispositivo.</p>}
+              {conversations.length > 0 && visibleConversations.length === 0 && <p className="chat-history-empty">No hay conversaciones que coincidan con «{conversationSearch}».</p>}
             </div>
             <div className="chat-history-foot">Guardado local · autoguardado activo</div>
           </aside>
@@ -280,25 +347,39 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             <section className="chat-scope" aria-label="Alcance del asistente">
               <div className="chat-scope-topline"><label htmlFor="chat-scope-select">Contexto</label><select id="chat-scope-select" value={current?.scope.mode ?? 'all-projects'} disabled={!current || busy} onChange={(event) => updateScope({ mode: event.target.value as ConversationScope['mode'], projectIds: event.target.value === 'selected-projects' ? current?.scope.projectIds ?? [] : [] })}><option value="all-projects">Todos los proyectos</option><option value="selected-projects">Elegir proyectos</option><option value="general">Chat general, sin proyectos</option></select><span>{scopeLabel}</span></div>
               {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
-              <p className="chat-privacy-note"><strong>Local:</strong> el texto y los proyectos se procesan en este dispositivo. La primera activación descarga un modelo; después se reutiliza la caché del navegador.</p>
+              <p className="chat-privacy-note"><strong>Local:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché.</p>
             </section>
 
-            {modelState === 'idle' && <section className="chat-model-gate"><span className="chat-model-icon"><AssistantIcon name="spark" size={20} /></span><div><h3>Activa el modelo local para empezar</h3><p>La descarga sólo trae los pesos del modelo. Tus mensajes y proyectos no se envían a Hugging Face ni a otro servicio.</p><button className="primary-button" onClick={() => void prepareModel()}>Preparar chat local <AssistantIcon name="arrow" size={14} /></button></div></section>}
+            {modelState === 'idle' && <section className="chat-model-gate"><span className="chat-model-icon"><AssistantIcon name="spark" size={20} /></span><div><h3>Activa el modelo local para empezar</h3><p>La descarga sólo trae los pesos del modelo. Tus mensajes y proyectos no se envían a Hugging Face ni a otro servicio. La búsqueda semántica del contexto también se procesa localmente.</p><button className="primary-button" onClick={() => void prepareModel()}>Preparar chat local <AssistantIcon name="arrow" size={14} /></button></div></section>}
             {modelState === 'loading' && <div className="chat-model-progress" role="status" aria-live="polite"><span className="chat-spinner" />{modelProgress || 'Preparando modelo…'}</div>}
             {modelState === 'error' && <div className="chat-model-error" role="alert"><p>{modelError}</p><button className="secondary-button" onClick={() => void prepareModel()}>Reintentar preparación</button></div>}
             {modelState === 'ready' && <div className="chat-model-ready" role="status">{modelProgress || 'Modelo local listo'}</div>}
 
             <div className="chat-messages" aria-label="Mensajes de la conversación" aria-live="polite">
-              {currentMessages.length === 0 && <div className="chat-empty"><span><AssistantIcon name="spark" size={22} /></span><h3>¿Qué quieres resolver?</h3><p>Pregunta sobre tus proyectos, compara ideas o pide ayuda general. Las respuestas sobre Glyphind mostrarán de qué proyecto provienen.</p><div className="chat-suggestions"><button onClick={() => setDraft('¿Qué proyectos tengo y de qué trata cada uno?')} disabled={modelState !== 'ready' || busy}>Resume mis proyectos</button><button onClick={() => setDraft('Compara los temas principales de mis proyectos.')} disabled={modelState !== 'ready' || busy}>Compara proyectos</button></div></div>}
-              {currentMessages.map((message) => <article className={`chat-message chat-message-${message.role} ${message.status === 'error' ? 'has-error' : ''}`} key={message.id}><div className="chat-message-label">{message.role === 'user' ? 'Tú' : 'Glyphind'}{message.status === 'generating' && <span> · escribiendo</span>}</div><p>{message.content || (message.status === 'generating' ? '…' : '')}</p>{Boolean(message.citations?.length) && <div className="chat-citations" aria-label="Fuentes del proyecto">{message.citations?.map((citation, index) => <button type="button" key={`${citation.projectId}-${citation.sourceId ?? citation.nodeId ?? index}`} onClick={() => onOpenProject(citation.projectId)} title={citation.excerpt ?? citation.label}>[{index + 1}] {citation.label}</button>)}</div>}</article>)}
+              {currentMessages.length === 0 && <div className="chat-empty"><span><AssistantIcon name="spark" size={22} /></span><h3>¿Qué quieres resolver?</h3><p>Pregunta sobre tus proyectos, compara ideas o pide ayuda general. Las respuestas sobre Glyphind mostrarán de qué proyecto provienen.</p><div className="chat-suggestions"><button onClick={() => setCurrent((value) => value ? { ...value, draft: '¿Qué proyectos tengo y de qué trata cada uno?', updatedAt: Date.now() } : value)} disabled={busy}>Resume mis proyectos</button><button onClick={() => setCurrent((value) => value ? { ...value, draft: 'Compara los temas principales de mis proyectos.', updatedAt: Date.now() } : value)} disabled={busy}>Compara proyectos</button></div></div>}
+              {currentMessages.map((message) => (
+                <article className={`chat-message chat-message-${message.role} ${message.status === 'error' ? 'has-error' : ''}`} key={message.id}>
+                  <div className="chat-message-label">{message.role === 'user' ? 'Tú' : 'Glyphind'}{message.status === 'generating' && <span> · escribiendo</span>}</div>
+                  <p>{message.content || (message.status === 'generating' ? '…' : '')}</p>
+                  {Boolean(message.citationChecks?.length) && <section className="chat-citation-review" aria-label="Revisión local de citas">
+                    <strong>Revisión por frase · orientativa</strong>
+                    <ul>{message.citationChecks?.map((check, index) => <li className={`citation-check-${check.status}`} key={`${index}-${check.claim}`}>
+                      <span>{check.status === 'matched' ? 'Coincidencia local alta' : check.status === 'missing' ? 'Posible cita faltante' : check.status === 'unavailable' ? 'No comprobable localmente' : 'Revisar cita'}{check.citations.length ? ` · ${check.citations.map((number) => `[${number}]`).join(', ')}` : ''}</span>
+                      <q>{check.claim}</q>
+                    </li>)}</ul>
+                    <small>La similitud semántica ayuda a revisar el respaldo; no confirma por sí sola que una afirmación sea verdadera.</small>
+                  </section>}
+                  {Boolean(message.citations?.length) && <div className="chat-citations" aria-label="Fuentes del proyecto">{message.citations?.map((citation, index) => <button type="button" key={`${citation.projectId}-${citation.sourceId ?? citation.nodeId ?? index}`} onClick={() => onOpenProject(citation.projectId)} title={citation.excerpt ?? citation.label}>[{index + 1}] {citation.label}</button>)}</div>}
+                </article>
+              ))}
               <div ref={messagesEndRef} />
             </div>
 
             {error && <div className="chat-inline-error" role="alert">{error}</div>}
             <form className="chat-compose" onSubmit={sendMessage}>
               <label className="sr-only" htmlFor="chat-prompt">Mensaje para el asistente</label>
-              <textarea id="chat-prompt" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Prepara primero el modelo local'} rows={2} disabled={modelState !== 'ready' || busy} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-              <div className="chat-compose-footer"><span>{saveState === 'draft' ? 'Borrador · se guarda al enviar' : saveState === 'saving' ? 'Guardando…' : saveState === 'saved' ? 'Conversación guardada' : saveState === 'error' ? 'Error de guardado' : 'Cargando historial…'} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!draft.trim() || busy || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
+              <textarea id="chat-prompt" value={currentDraft} onChange={(event) => setCurrent((value) => value ? { ...value, draft: event.target.value, updatedAt: Date.now() } : value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Escribe aquí; prepara el modelo local para enviar'} rows={2} disabled={busy} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+              <div className="chat-compose-footer"><span>{saveState === 'draft' ? 'Borrador · se guarda automáticamente' : saveState === 'saving' ? 'Guardando…' : saveState === 'saved' ? 'Conversación guardada' : saveState === 'error' ? 'Error de guardado' : 'Cargando historial…'} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!currentDraft.trim() || busy || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
             </form>
             <div className="chat-cloud-note"><span>Nube opcional</span> No está configurada en esta versión. Al habilitarla, se mostrará el contexto exacto y se pedirá aprobación antes de cada envío.</div>
           </div>

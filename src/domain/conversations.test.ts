@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendConversationMessage, createChatConversation, hasConversationMessages, mergeChatConversations, normalizeChatConversation, type ChatConversation } from './conversations';
+import { appendConversationMessage, createChatConversation, hasConversationContent, hasConversationMessages, mergeChatConversations, normalizeChatConversation, type ChatConversation } from './conversations';
 
 function conversationFixture(): ChatConversation {
   return {
@@ -27,9 +27,11 @@ test('crea conversaciones con alcance general a proyectos y guarda referencias c
     content: 'La decisión aparece en el documento del proyecto.',
     createdAt: 110,
     citations: [{ projectId: 'project-1', sourceId: 'source-1', label: 'Documento de producto', excerpt: 'Decisión registrada' }],
+    citationChecks: [{ claim: 'La decisión aparece en el documento del proyecto.', citations: [1], status: 'matched' }],
   }, 120);
   assert.equal(updated.updatedAt, 120);
   assert.equal(updated.messages[0].citations?.[0].sourceId, 'source-1');
+  assert.deepEqual(updated.messages[0].citationChecks?.[0], { claim: 'La decisión aparece en el documento del proyecto.', citations: [1], status: 'matched' });
 });
 
 test('el primer mensaje del usuario propone un título y no muta la conversación anterior', () => {
@@ -45,9 +47,28 @@ test('el primer mensaje del usuario propone un título y no muta la conversació
 test('un borrador vacío no es persistible hasta que contiene un mensaje', () => {
   const draft = conversationFixture();
   assert.equal(hasConversationMessages(draft), false);
+  assert.equal(hasConversationContent(draft), false);
   const active = appendConversationMessage(draft, { id: 'message-1', role: 'user', content: 'Hola', createdAt: 200 });
   assert.equal(hasConversationMessages(active), true);
+  assert.equal(hasConversationContent(active), true);
   assert.equal(hasConversationMessages(draft), false);
+});
+
+test('un borrador escrito se conserva y se limpia al enviar el mensaje', () => {
+  const withDraft = { ...conversationFixture(), draft: 'Compara mis proyectos', updatedAt: 150 };
+  const normalized = normalizeChatConversation(withDraft);
+  assert.equal(normalized?.draft, 'Compara mis proyectos');
+  assert.equal(hasConversationContent(normalized!), true);
+  assert.equal(normalizeChatConversation({ ...withDraft, draft: 7 }), null);
+  const sent = appendConversationMessage(normalized!, { id: 'message-1', role: 'user', content: 'Compara mis proyectos', createdAt: 200 }, 210);
+  assert.equal(sent.draft, undefined);
+  assert.equal(sent.title, 'Compara mis proyectos');
+});
+
+test('un cambio de alcance en una conversación vacía también cuenta como contenido guardable', () => {
+  const scoped = { ...conversationFixture(), scope: { mode: 'general' as const, projectIds: [] } };
+  assert.equal(hasConversationContent(scoped), true);
+  assert.equal(hasConversationContent(conversationFixture()), false);
 });
 
 test('normaliza IDs de proyectos repetidos y rechaza datos/versiones inválidas', () => {
@@ -59,6 +80,7 @@ test('normaliza IDs de proyectos repetidos y rechaza datos/versiones inválidas'
   assert.deepEqual(normalized?.scope.projectIds, ['p1', 'p2']);
   assert.equal(normalizeChatConversation({ ...input, schemaVersion: 2 }), null);
   assert.equal(normalizeChatConversation({ ...input, messages: [{ id: 'm1', role: 'tool', content: 'x', createdAt: 1 }] }), null);
+  assert.equal(normalizeChatConversation({ ...input, messages: [{ id: 'm1', role: 'assistant', content: 'x', createdAt: 1, citationChecks: [{ claim: 'x', citations: [0], status: 'matched' }] }] }), null);
   assert.equal(normalizeChatConversation({ ...input, scope: { mode: 'selected-projects', projectIds: [''] } }), null);
 });
 

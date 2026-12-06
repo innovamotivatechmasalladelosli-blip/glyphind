@@ -13,6 +13,12 @@ export type ConversationCitation = {
   excerpt?: string;
 };
 
+export type CitationCheck = {
+  claim: string;
+  citations: number[];
+  status: 'matched' | 'review' | 'missing' | 'unavailable';
+};
+
 export type ConversationMessage = {
   id: string;
   role: 'user' | 'assistant';
@@ -20,6 +26,7 @@ export type ConversationMessage = {
   createdAt: number;
   status?: 'complete' | 'generating' | 'error';
   citations?: ConversationCitation[];
+  citationChecks?: CitationCheck[];
 };
 
 export type ChatConversation = {
@@ -29,12 +36,15 @@ export type ChatConversation = {
   createdAt: number;
   updatedAt: number;
   scope: ConversationScope;
+  draft?: string;
   messages: ConversationMessage[];
 };
 
 const MAX_MESSAGES = 5_000;
 const MAX_PROJECT_IDS = 2_000;
 const MAX_CITATIONS_PER_MESSAGE = 200;
+const MAX_CITATION_CHECKS = 100;
+const MAX_CLAIM_LENGTH = 2_000;
 const MAX_TEXT_LENGTH = 250_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,6 +74,18 @@ function normalizeCitation(value: unknown): ConversationCitation | null {
   return citation;
 }
 
+function normalizeCitationCheck(value: unknown): CitationCheck | null {
+  if (!isRecord(value) || typeof value.claim !== 'string' || !value.claim.trim() || value.claim.length > MAX_CLAIM_LENGTH) return null;
+  if (value.status !== 'matched' && value.status !== 'review' && value.status !== 'missing' && value.status !== 'unavailable') return null;
+  if (!Array.isArray(value.citations) || value.citations.length > MAX_CITATIONS_PER_MESSAGE) return null;
+  const citations: number[] = [];
+  for (const citation of value.citations) {
+    if (!Number.isInteger(citation) || (citation as number) < 1 || (citation as number) > MAX_CITATIONS_PER_MESSAGE) return null;
+    if (!citations.includes(citation as number)) citations.push(citation as number);
+  }
+  return { claim: value.claim, citations, status: value.status };
+}
+
 function normalizeMessage(value: unknown): ConversationMessage | null {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || value.id.length > 200) return null;
   if (value.role !== 'user' && value.role !== 'assistant') return null;
@@ -79,6 +101,16 @@ function normalizeMessage(value: unknown): ConversationMessage | null {
       citations.push(citation);
     }
   }
+  let citationChecks: CitationCheck[] | undefined;
+  if (value.citationChecks !== undefined) {
+    if (!Array.isArray(value.citationChecks) || value.citationChecks.length > MAX_CITATION_CHECKS) return null;
+    citationChecks = [];
+    for (const item of value.citationChecks) {
+      const check = normalizeCitationCheck(item);
+      if (!check) return null;
+      citationChecks.push(check);
+    }
+  }
   return {
     id: value.id,
     role: value.role,
@@ -86,6 +118,7 @@ function normalizeMessage(value: unknown): ConversationMessage | null {
     createdAt: Number(value.createdAt),
     ...(value.status ? { status: value.status } : {}),
     ...(citations ? { citations } : {}),
+    ...(citationChecks ? { citationChecks } : {}),
   };
 }
 
@@ -93,6 +126,7 @@ export function normalizeChatConversation(value: unknown): ChatConversation | nu
   if (!isRecord(value) || value.schemaVersion !== 1) return null;
   if (typeof value.id !== 'string' || !value.id.trim() || value.id.length > 200) return null;
   if (typeof value.title !== 'string' || value.title.length > 500) return null;
+  if (value.draft !== undefined && (typeof value.draft !== 'string' || value.draft.length > MAX_TEXT_LENGTH)) return null;
   if (!Number.isFinite(value.createdAt) || !Number.isFinite(value.updatedAt) || !isRecord(value.scope)) return null;
   const mode = value.scope.mode;
   if (mode !== 'all-projects' && mode !== 'selected-projects' && mode !== 'general') return null;
@@ -111,6 +145,7 @@ export function normalizeChatConversation(value: unknown): ChatConversation | nu
     createdAt: Number(value.createdAt),
     updatedAt: Number(value.updatedAt),
     scope: { mode, projectIds },
+    ...(typeof value.draft === 'string' && value.draft ? { draft: value.draft } : {}),
     messages,
   };
 }
@@ -142,6 +177,13 @@ export function hasConversationMessages(conversation: ChatConversation): boolean
   return conversation.messages.length > 0;
 }
 
+export function hasConversationContent(conversation: ChatConversation): boolean {
+  return hasConversationMessages(conversation)
+    || Boolean(conversation.draft?.trim())
+    || conversation.scope.mode !== 'all-projects'
+    || conversation.scope.projectIds.length > 0;
+}
+
 export function appendConversationMessage(
   conversation: ChatConversation,
   message: ConversationMessage,
@@ -149,6 +191,7 @@ export function appendConversationMessage(
 ): ChatConversation {
   const normalized = normalizeChatConversation({
     ...conversation,
+    ...(message.role === 'user' ? { draft: '' } : {}),
     title: conversation.messages.length === 0 && message.role === 'user'
       ? (message.content.trim().slice(0, 80) || 'Nueva conversación')
       : conversation.title,
