@@ -308,7 +308,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     const searchable = normalizeConversationSearch(conversationSearchText(conversation, projects));
     return searchTerms.every((term) => searchable.includes(term));
   }), [conversations, conversationSearch, projects]);
-  const scopeLabel = current?.scope.mode === 'all-projects' ? 'Todos los proyectos' : current?.scope.mode === 'selected-projects' ? `${current.scope.projectIds.length} proyectos seleccionados` : 'Chat general';
+  const scopeLabel = current?.scope.mode === 'all-projects' ? `Todos los proyectos (${projects.length})` : current?.scope.mode === 'selected-projects' ? `${current.scope.projectIds.length} proyectos seleccionados` : 'Chat general';
 
   return (
     <div className="chat-assistant-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) void closeAssistant(); }}>
@@ -347,7 +347,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
             <section className="chat-scope" aria-label="Alcance del asistente">
               <div className="chat-scope-topline"><label htmlFor="chat-scope-select">Contexto</label><select id="chat-scope-select" value={current?.scope.mode ?? 'all-projects'} disabled={!current || busy} onChange={(event) => updateScope({ mode: event.target.value as ConversationScope['mode'], projectIds: event.target.value === 'selected-projects' ? current?.scope.projectIds ?? [] : [] })}><option value="all-projects">Todos los proyectos</option><option value="selected-projects">Elegir proyectos</option><option value="general">Chat general, sin proyectos</option></select><span>{scopeLabel}</span></div>
               {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
-              <p className="chat-privacy-note"><strong>Local:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché.</p>
+              <p className="chat-privacy-note"><strong>Local:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché. El alcance elegido se guarda con esta conversación.</p>
             </section>
 
             {modelState === 'idle' && <section className="chat-model-gate"><span className="chat-model-icon"><AssistantIcon name="spark" size={20} /></span><div><h3>Activa el modelo local para empezar</h3><p>La descarga sólo trae los pesos del modelo. Tus mensajes y proyectos no se envían a Hugging Face ni a otro servicio. La búsqueda semántica del contexto también se procesa localmente.</p><button className="primary-button" onClick={() => void prepareModel()}>Preparar chat local <AssistantIcon name="arrow" size={14} /></button></div></section>}

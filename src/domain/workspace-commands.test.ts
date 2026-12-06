@@ -4,11 +4,30 @@ import { buildWorkspaceCommands, filterWorkspaceCommands } from './workspace-com
 
 test('la paleta ofrece herramientas comunes y acciones frecuentes', () => {
   const commands = buildWorkspaceCommands(true, false);
+  assert.ok(commands.some((command) => command.id === 'assistant' && command.group === 'Asistente'));
   assert.ok(commands.some((command) => command.id === 'content'));
   assert.ok(commands.some((command) => command.id === 'ai'));
   assert.ok(commands.some((command) => command.id === 'add-block'));
   assert.equal(commands.find((command) => command.id === 'undo')?.disabled, false);
   assert.equal(commands.find((command) => command.id === 'redo')?.disabled, true);
+});
+
+test('la búsqueda encuentra el Chat general por proyecto, conversación y guardado local', () => {
+  const commands = buildWorkspaceCommands(true, true);
+  assert.deepEqual(filterWorkspaceCommands(commands, 'chat proyectos'), [{
+    id: 'assistant',
+    label: 'Abrir Chat general',
+    description: 'Pregunta sobre todos tus proyectos; conversaciones y borradores se guardan localmente.',
+    keywords: ['chat', 'asistente', 'conversación', 'proyectos', 'autoguardado', 'local'],
+    group: 'Asistente',
+  }]);
+  assert.deepEqual(filterWorkspaceCommands(commands, 'autoguardado'), [{
+    id: 'assistant',
+    label: 'Abrir Chat general',
+    description: 'Pregunta sobre todos tus proyectos; conversaciones y borradores se guardan localmente.',
+    keywords: ['chat', 'asistente', 'conversación', 'proyectos', 'autoguardado', 'local'],
+    group: 'Asistente',
+  }]);
 });
 
 test('la búsqueda ignora acentos y permite términos en distinto orden', () => {

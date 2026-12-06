@@ -1000,6 +1000,7 @@ function App() {
           project={activeProject}
           allProjects={projects}
           onBack={() => setActiveView('projects')}
+          onOpenAssistant={() => setShowChat(true)}
         onChange={(nextProject) => updateProject(nextProject.id, nextProject)}
         onToast={setToast}
         onTemplatesChange={setLocalTemplates}
@@ -1339,9 +1340,9 @@ function TimelineEditor({ project, onBack, onChange, onToast }: { project: Proje
 }
 
 
-type EditorProps = { project: Project; allProjects: Project[]; onBack: () => void; onChange: (project: Project) => void; onToast: (message: string) => void; onTemplatesChange: (templates: LocalTemplate[]) => void; onCreateDerived: (source: Project, targetType: 'document' | 'presentation') => void };
+type EditorProps = { project: Project; allProjects: Project[]; onBack: () => void; onOpenAssistant: () => void; onChange: (project: Project) => void; onToast: (message: string) => void; onTemplatesChange: (templates: LocalTemplate[]) => void; onCreateDerived: (source: Project, targetType: 'document' | 'presentation') => void };
 
-function Editor({ project, allProjects, onBack, onChange, onToast, onTemplatesChange, onCreateDerived }: EditorProps) {
+function Editor({ project, allProjects, onBack, onOpenAssistant, onChange, onToast, onTemplatesChange, onCreateDerived }: EditorProps) {
   const [activeTool, setActiveTool] = useState<WorkspaceToolId | null>(null);
   const [, refreshHistory] = useState(0);
   const historyRef = useRef<{ projectId: string; past: Project[]; future: Project[]; present: Project; lastAt: number; lastKey: string }>({ projectId: project.id, past: [], future: [], present: structuredClone(project), lastAt: 0, lastKey: '' });
@@ -1412,10 +1413,10 @@ function Editor({ project, allProjects, onBack, onChange, onToast, onTemplatesCh
           : project.type === 'matrix' || project.type === 'cycle' || project.type === 'venn'
             ? <SemanticDiagramEditor project={project} onBack={onBack} onChange={commitChange} onToast={onToast} exportMenu={<ExportMenu project={project} onExport={(format) => { downloadProject(project, format); onToast('Proyecto descargado'); }} />} />
             : <CanvasEditor project={project} allProjects={allProjects} onBack={onBack} onChange={commitChange} onToast={onToast} onTemplatesChange={onTemplatesChange} onCreateDerived={onCreateDerived} />;
-  return <div className="workspace-editor-root" data-workspace-accent={project.data?.workspaceAccent ?? 'default'}>{editor}<WorkspaceToolDock activeTool={activeTool} onSelect={setActiveTool} project={project} onChange={commitChange} onToast={onToast} history={{ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0, undo, redo }} /></div>;
+  return <div className="workspace-editor-root" data-workspace-accent={project.data?.workspaceAccent ?? 'default'}>{editor}<WorkspaceToolDock activeTool={activeTool} onSelect={setActiveTool} project={project} onChange={commitChange} onToast={onToast} onOpenAssistant={onOpenAssistant} history={{ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0, undo, redo }} /></div>;
 }
 
-function CanvasEditor({ project, allProjects, onBack, onChange, onToast, onTemplatesChange, onCreateDerived }: EditorProps) {
+function CanvasEditor({ project, allProjects, onBack, onChange, onToast, onTemplatesChange, onCreateDerived }: Omit<EditorProps, 'onOpenAssistant'>) {
   const [selectedNodeId, setSelectedNodeId] = useState('');
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState('');

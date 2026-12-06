@@ -66,7 +66,7 @@ export function WorkspaceCommandPalette({ canUndo, canRedo, onRun, onClose, trig
   return <dialog id="workspace-command-dialog" ref={dialogRef} className="workspace-command-dialog" aria-labelledby="workspace-command-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <div className="workspace-command-shell">
       <header className="workspace-command-head">
-        <div><span className="section-kicker">Glyphind · acceso rápido</span><h2 id="workspace-command-title">Buscar herramientas</h2></div>
+        <div><span className="section-kicker">Glyphind · acceso rápido</span><h2 id="workspace-command-title">Buscar herramientas y acciones</h2></div>
         <button type="button" className="icon-button" aria-label="Cerrar búsqueda de herramientas" onClick={onClose}>×</button>
       </header>
       <div className="workspace-command-search">
@@ -75,13 +75,13 @@ export function WorkspaceCommandPalette({ canUndo, canRedo, onRun, onClose, trig
           ref={inputRef}
           type="search"
           role="combobox"
-          aria-label="Buscar una herramienta o acción"
+          aria-label="Buscar chat, herramienta o acción"
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls="workspace-command-results"
           aria-describedby="workspace-command-hint"
           aria-activedescendant={activeCommand ? `workspace-command-${activeCommand.id}` : undefined}
-          placeholder="Ej. tarjeta, notas, IA local, deshacer…"
+          placeholder="Ej. chat, proyectos, notas, IA local, deshacer…"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleSearchKeyDown}
@@ -92,7 +92,7 @@ export function WorkspaceCommandPalette({ canUndo, canRedo, onRun, onClose, trig
       </div>
       <p className="workspace-command-hint" id="workspace-command-hint">Usa ↑ y ↓ para recorrer, Enter para ejecutar y Esc para cerrar. La búsqueda acepta palabras sin acento.</p>
       <div id="workspace-command-results" className="workspace-command-results" role="listbox" aria-label="Resultados de herramientas y acciones">
-        {(['Herramientas', 'Acciones'] as const).map((group) => {
+        {(['Asistente', 'Herramientas', 'Acciones'] as const).map((group) => {
           const grouped = matches.map((command, index) => ({ command, index })).filter(({ command }) => command.group === group);
           if (!grouped.length) return null;
           return <section className="workspace-command-group" key={group} role="group" aria-label={group}>

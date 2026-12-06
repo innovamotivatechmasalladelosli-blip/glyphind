@@ -1212,6 +1212,8 @@ kbd { padding: 2px 4px; border: 1px solid #dcdad2; border-radius: 3px; color: #8
 .workspace-editor-root button:focus-visible, .workspace-editor-root input:focus-visible, .workspace-editor-root textarea:focus-visible, .workspace-editor-root select:focus-visible { outline-color: color-mix(in srgb, var(--accent) 34%, transparent); }
 .workspace-tool-dock { position: fixed; z-index: 1000; left: 50%; bottom: 14px; width: min(860px, calc(100vw - 36px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 9px; pointer-events: none; }
 .workspace-tool-nav { pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; padding: 6px; border: 1px solid rgba(255,255,255,.75); border-radius: 15px; background: rgba(255,254,250,.96); box-shadow: 0 8px 35px rgba(34,32,25,.16); backdrop-filter: blur(14px); }
+.workspace-tool-group { display: flex; align-items: center; gap: 3px; }
+.workspace-tool-group + .workspace-tool-group { margin-left: 3px; padding-left: 7px; border-left: 1px solid #e8e5de; }
 .workspace-tool-nav button { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; border-radius: 10px; color: #77756e; background: transparent; white-space: nowrap; font-size: 11px; font-weight: 600; transition: color .16s ease, background .16s ease, transform .16s ease; }
 .workspace-tool-nav button:hover { color: var(--ink); background: #f4f2ed; transform: translateY(-1px); }
 .workspace-tool-nav button.is-active { color: #fff; background: var(--accent); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent); }

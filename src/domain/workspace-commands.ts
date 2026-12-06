@@ -1,6 +1,6 @@
 export type WorkspaceToolId = 'content' | 'design' | 'blocks' | 'ai' | 'pages' | 'history';
-export type WorkspaceCommandId = WorkspaceToolId | 'add-block' | 'undo' | 'redo';
-export type WorkspaceCommandGroup = 'Herramientas' | 'Acciones';
+export type WorkspaceCommandId = WorkspaceToolId | 'assistant' | 'add-block' | 'undo' | 'redo';
+export type WorkspaceCommandGroup = 'Asistente' | 'Herramientas' | 'Acciones';
 
 export type WorkspaceCommand = {
   id: WorkspaceCommandId;
@@ -13,6 +13,7 @@ export type WorkspaceCommand = {
 
 export function buildWorkspaceCommands(canUndo: boolean, canRedo: boolean): WorkspaceCommand[] {
   return [
+    { id: 'assistant', label: 'Abrir Chat general', description: 'Pregunta sobre todos tus proyectos; conversaciones y borradores se guardan localmente.', keywords: ['chat', 'asistente', 'conversación', 'proyectos', 'autoguardado', 'local'], group: 'Asistente' },
     { id: 'content', label: 'Abrir Contenido', description: 'Notas y contexto compartidos entre editores.', keywords: ['notas', 'brief', 'contexto', 'referencias'], group: 'Herramientas' },
     { id: 'design', label: 'Abrir Diseño', description: 'Cambiar el color de acento de este proyecto.', keywords: ['color', 'apariencia', 'visual', 'tema'], group: 'Herramientas' },
     { id: 'blocks', label: 'Abrir Bloques', description: 'Ver acciones para añadir un elemento del tipo de proyecto.', keywords: ['elementos', 'estructura', 'crear', 'sección', 'tarjeta'], group: 'Herramientas' },

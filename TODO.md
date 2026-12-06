@@ -47,7 +47,7 @@
 ## Verificación de entrega
 
 - [x] `npm run typecheck` termina sin errores.
-- [x] `npm test` ejecuta 113 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, reconexión segura de conectores, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores y adaptadores de herramientas comunes.
+- [x] `npm test` ejecuta 114 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, reconexión segura de conectores, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores, adaptadores de herramientas comunes y búsqueda del Chat general en la paleta.
 - [x] `npm run build` genera la SPA, el Worker de análisis, el Worker Cloudflare separado, los artefactos WASM de Transformers.js, el manifiesto y el Service Worker.
 - [x] El repositorio canónico de GitHub se utilizó como fuente de trabajo y conserva el flujo de build estático.
 
@@ -67,7 +67,7 @@
 - [ ] Carga dinámica de código aportado por usuarios aún no habilitada; requiere un sandbox con aislamiento/permisos auditados y pruebas ante código malicioso, no sólo un registro de metadatos.
 - [x] Extracción HTML usa DOMParser en documento inerte, descarta elementos activos/embebidos y limita la fuente a 2 MB; importación de archivos limita a 10 MB.
 - [x] El workflow `.github/workflows/ci.yml` automatiza typecheck, suite de pruebas y build en pushes y pull requests.
-- [x] `npm run build` (incluye `tsc -b`), `npm run typecheck` y `npm test` (113 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil, modo de conexión directa, reconexión y organización del canvas.
+- [x] `npm run build` (incluye `tsc -b`), `npm run typecheck` y `npm test` (114 pruebas) pasan en el clon actualizado con IA, generación desde texto, PNG, scroll táctil móvil, modo de conexión directa, reconexión y organización del canvas.
 - [x] CI (run `42858873126`) y GitHub Pages (run `42858868611`) terminaron con éxito para `7caa41a`; la URL pública responde HTTP 200.
 - [x] Smoke test en la página pública: URL CORS bloqueada lleva a consentimiento, el Worker entrega texto para análisis local y se crea un mapa editable con dos hallazgos y sus fuentes; la descarga PNG es válida y mide 2400×1600.
 - [x] Matriz comparativa con opciones/criterios/celdas editables, ciclo con orden y cierre explícito, y conjuntos A/B con pertenencia e intersección editables; sus estructuras y referencias de página se guardan localmente, CSV/Markdown exportan datos semánticos y JSON conserva relaciones de ciclo/página.
@@ -94,6 +94,8 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 - [x] Añadir acciones contextuales «crear elemento conectado» y «conectar con existente» desde un nodo seleccionado; mostrar y permitir cambiar la dirección sugerida, con equivalentes táctiles claros.
 - [x] Organizar el catálogo con búsqueda transversal en el contenido de los editores, favoritos locales y orden por actualización o nombre; conserva intacto el esquema de los archivos `.glyphind`.
 - [x] Añadir paleta de comandos en los siete editores (botón y Ctrl/Cmd+K), con búsqueda multitémino sin acentos, navegación por flechas, apertura de herramientas, deshacer/rehacer y alta de elementos nativos; el atajo no interrumpe campos de texto.
+- [x] Añadir «Abrir Chat general» a la paleta de cada editor; se encuentra por chat, proyectos o autoguardado y abre el mismo historial local entre proyectos.
+- [x] Agrupar el dock transversal en Edición y Organización, con descripciones accesibles por control y apertura global del Chat general desde la paleta.
 - [x] Editar relaciones desde el lienzo: seleccionar una línea, reconectar extremos por arrastre o selectores, y cambiar flechas/etiqueta; conserva ID, puertos y metadatos. La curva se recalcula automáticamente desde los extremos, sin persistir una ruta manual.
 - [x] Añadir alineación y distribución reversible para selecciones múltiples: selección por modificadores o modo táctil, alinear centros X/Y y distribuir horizontal/vertical; una sola acción de deshacer y conectores reruteados automáticamente con extremos anclados.
 - [x] La rejilla sigue el zoom; el snap se ajusta al tamaño real de sus puntos, muestra su estado en la barra, puede desactivarse y Alt/Option permite movimiento libre temporal.
@@ -103,5 +105,6 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 
 - [x] El asistente permite conversar sobre todos los proyectos, elegir proyectos concretos o usar un chat general sin contexto privado; las respuestas sobre proyectos enlazan sus fuentes locales.
 - [x] Mensajes, alcance y borradores se autoguardan localmente; los borradores se restauran al volver a una conversación y el cierre u ocultamiento de la pestaña intenta vaciar escrituras pendientes.
+- [x] El alcance escogido se conserva por conversación y se indica en la interfaz que no sale del dispositivo.
 - [x] El historial permite buscar por título, mensajes, proyectos incluidos y referencias; el modo local sigue siendo predeterminado y la nube no está configurada.
-- [x] `npm run typecheck`, `npm test` (113 pruebas), `npm run build` y `git diff --check` pasan para esta tanda.
+- [x] `npm run typecheck`, `npm test` (114 pruebas), `npm run build` y `git diff --check` pasan para esta tanda.
