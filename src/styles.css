@@ -1811,7 +1811,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .project-toolbar-options .favorite-filter { min-height: 44px; justify-content: flex-start; }
   .project-toolbar-options .sort-box { padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
   .project-toolbar-options .sort-box select { flex: 1; min-height: 40px; }
-  .toolbar-result { width: auto; margin: 0; justify-self: end; }
+  .toolbar-result { grid-column: 1 / -1; width: auto; margin: 0; justify-self: end; }
 }
 
 
