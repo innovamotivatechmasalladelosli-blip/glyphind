@@ -529,6 +529,7 @@ function App() {
   const [filter, setFilter] = useState('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [projectSort, setProjectSort] = useState<ProjectSort>('recent');
+  const [projectFiltersOpen, setProjectFiltersOpen] = useState(false);
   const [favoriteProjectIds, setFavoriteProjectIds] = useState<string[]>(() => readFavoriteProjectIds(localStorage, FAVORITES_STORAGE_KEY));
   const [showChat, setShowChat] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -1086,34 +1087,28 @@ function App() {
         <div className="page-wrap">
           <section className="page-intro"><div><div className="eyebrow"><span className="eyebrow-line" /> Espacio de trabajo</div><h1>Mis proyectos <span className="project-count">{projects.length}</span></h1></div>{!isInstalled && <button className="secondary-button install-app-button" onClick={() => { void installApp(); }}><Icon name="save" size={15} /> {installPrompt ? 'Instalar como app' : 'Usar como app'}</button>}</section>
 
-          <section className="quick-actions" aria-label="Acciones rápidas">
-            <button className="quick-action quick-action-primary" onClick={openNewModal}>
-              <span className="quick-action-icon"><Icon name="plus" size={18} /></span>
-              <span><strong>Nuevo proyecto</strong><small>Empieza desde una plantilla</small></span>
-            </button>
-            <button className="quick-action quick-action-ai" onClick={openAiBuilder}>
-              <span className="quick-action-icon"><Icon name="spark" size={18} /></span>
-              <span><strong>Crear desde texto</strong><small>Extrae ideas y llena un mapa</small></span>
-            </button>
-            <button className="quick-action" onClick={() => importInputRef.current?.click()}>
-              <span className="quick-action-icon"><Icon name="folder" size={17} /></span>
-              <span><strong>Importar respaldo</strong><small>Continúa desde otro dispositivo</small></span>
-            </button>
-            <button className="quick-action" onClick={() => void exportWorkspaceBackup()}>
-              <span className="quick-action-icon"><Icon name="arrow" size={17} /></span>
-              <span><strong>Exportar respaldo</strong><small>Proyectos y chats autoguardados</small></span>
-            </button>
-            <button className="quick-action quick-action-combine" onClick={openCombineModal} disabled={projects.length < 2}>
-              <span className="quick-action-icon"><Icon name="copy" size={17} /></span>
-              <span><strong>Combinar proyectos</strong><small>{projects.length < 2 ? 'Crea al menos 2 proyectos' : 'Únelos en mapa, documento o presentación'}</small></span>
-            </button>
+          <section className="dashboard-actions" aria-label="Acciones del espacio de trabajo">
+            <div className="dashboard-actions-heading"><span className="section-kicker">Accesos directos</span><h2>Crear y transformar</h2></div>
+            <div className="quick-actions">
+              <button className="quick-action quick-action-ai" onClick={openAiBuilder}>
+                <span className="quick-action-icon"><Icon name="spark" size={18} /></span>
+                <span><strong>Crear desde texto</strong><small>Extrae ideas y llena un mapa</small></span>
+              </button>
+              <button className="quick-action quick-action-combine" onClick={openCombineModal} disabled={projects.length < 2}>
+                <span className="quick-action-icon"><Icon name="copy" size={17} /></span>
+                <span><strong>Combinar proyectos</strong><small>{projects.length < 2 ? 'Crea al menos 2 proyectos' : 'Únelos en mapa, documento o presentación'}</small></span>
+              </button>
+            </div>
           </section>
 
           <section className="project-toolbar" aria-label="Buscar, filtrar y organizar proyectos">
             <div className="search-box"><Icon name="search" size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar proyectos y contenido…" aria-label="Buscar por nombre o contenido del proyecto" />{search && <button className="search-clear" aria-label="Limpiar búsqueda" onClick={() => setSearch('')}><Icon name="close" size={14} /></button>}</div>
-            <label className="filter-box"><Icon name="filter" size={16} /><select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filtrar por tipo"><option value="all">Todos los tipos</option>{diagramGroups.map((group) => <optgroup key={group.id} label={group.label}>{availableDiagramTypes.filter((type) => type.group === group.id).map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}</optgroup>)}</select><Icon name="chevron" size={15} /></label>
-            <button className={`favorite-filter ${favoritesOnly ? 'is-active' : ''}`} aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)}><span aria-hidden="true">{favoritesOnly ? '★' : '☆'}</span> Favoritos</button>
-            <label className="sort-box"><span>Ordenar</span><select value={projectSort} onChange={(event) => setProjectSort(event.target.value as ProjectSort)} aria-label="Ordenar proyectos"><option value="recent">Más recientes</option><option value="oldest">Más antiguos</option><option value="name">Nombre A–Z</option></select></label>
+            <button className="project-filters-trigger" type="button" aria-expanded={projectFiltersOpen} aria-controls="project-filters-panel" onClick={() => setProjectFiltersOpen((open) => !open)}><Icon name="filter" size={16} /> Filtrar y ordenar <Icon name="chevron" size={14} /></button>
+            <div id="project-filters-panel" className={`project-toolbar-options ${projectFiltersOpen ? 'is-open' : ''}`}>
+              <label className="filter-box"><Icon name="filter" size={16} /><select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filtrar por tipo"><option value="all">Todos los tipos</option>{diagramGroups.map((group) => <optgroup key={group.id} label={group.label}>{availableDiagramTypes.filter((type) => type.group === group.id).map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}</optgroup>)}</select><Icon name="chevron" size={15} /></label>
+              <button className={`favorite-filter ${favoritesOnly ? 'is-active' : ''}`} aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)}><span aria-hidden="true">{favoritesOnly ? '★' : '☆'}</span> Favoritos</button>
+              <label className="sort-box"><span>Ordenar</span><select value={projectSort} onChange={(event) => setProjectSort(event.target.value as ProjectSort)} aria-label="Ordenar proyectos"><option value="recent">Más recientes</option><option value="oldest">Más antiguos</option><option value="name">Nombre A–Z</option></select></label>
+            </div>
             <span className="toolbar-result">{filteredProjects.length} de {projects.length} {projects.length === 1 ? 'proyecto' : 'proyectos'}</span>
           </section>
 

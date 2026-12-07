@@ -32,6 +32,17 @@ try {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(url, { waitUntil: 'domcontentloaded' });
+    if (mobile) {
+      assert.equal(await page.locator('.quick-action').count(), 2, `${size.name}: deben quedar sólo dos accesos complementarios`);
+      const filterTrigger = page.getByRole('button', { name: /Filtrar y ordenar/ });
+      assert.equal(await filterTrigger.getAttribute('aria-expanded'), 'false', `${size.name}: los filtros deben iniciar plegados`);
+      assert.equal(await page.locator('#project-filters-panel').isVisible(), false, `${size.name}: los filtros secundarios no deben saturar el inicio`);
+      await filterTrigger.click();
+      assert.equal(await page.locator('#project-filters-panel').isVisible(), true, `${size.name}: filtros y orden siguen disponibles`);
+      assert.ok(await page.getByLabel('Filtrar por tipo').isVisible());
+      assert.ok(await page.getByLabel('Ordenar proyectos').isVisible());
+      await filterTrigger.click();
+    }
     await page.getByRole('button', { name: 'Abrir Chat general sobre todos tus proyectos', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Chat general' });
     const prompt = dialog.getByLabel('Mensaje para el asistente');
@@ -85,12 +96,32 @@ try {
     assert.ok(await page.locator('.workspace-tools-trigger').innerText().then((text) => text.includes('Herramientas')), `${width}px: la acción Herramientas debe tener una etiqueta visible`);
     const nav = page.locator('.workspace-tool-nav');
     const navSize = await nav.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth }));
-    assert.equal(await nav.locator('button').count(), 8, `${width}px: deben seguir disponibles las seis herramientas, Chat general y Buscar`);
-    assert.ok(navSize.width >= navSize.scrollWidth, `${width}px: la barra de herramientas no debe ocultar opciones tras un deslizamiento horizontal`);
-    for (const button of await page.locator('.workspace-tool-nav button').all()) {
-      const box = await button.boundingBox();
-      assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 667, `${width}px: herramienta fuera de pantalla`);
+    const categories = page.locator('.workspace-tool-mobile-trigger');
+    assert.equal(await categories.count(), 4, `${width}px: el dock debe organizarse en cuatro categorías`);
+    for (const category of await categories.all()) {
+      const box = await category.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 667, `${width}px: categoría móvil fuera de pantalla`);
     }
+    const categoryTests = [
+      { label: 'Crear', items: ['Contenido', 'Bloques', 'Diseño'] },
+      { label: 'Organizar', items: ['Páginas'] },
+      { label: 'Revisar', items: ['IA local', 'Historial'] },
+      { label: 'Más', items: ['Chat general', 'Buscar herramientas'] },
+    ];
+    for (const categoryTest of categoryTests) {
+      await categories.filter({ hasText: categoryTest.label }).click();
+      const menu = page.locator('#workspace-tool-mobile-menu');
+      assert.ok(await menu.isVisible(), `${width}px: la categoría ${categoryTest.label} debe abrirse`);
+      for (const item of categoryTest.items) assert.ok(await menu.getByRole('button', { name: new RegExp(item, 'i') }).isVisible(), `${width}px: falta ${item} en ${categoryTest.label}`);
+      await menu.getByRole('button', { name: 'Cerrar categorías de herramientas' }).click();
+    }
+    await categories.filter({ hasText: 'Crear' }).click();
+    await page.locator('#workspace-tool-mobile-menu').getByRole('button', { name: /Contenido/ }).click();
+    const toolPanel = page.locator('#workspace-tool-panel');
+    assert.ok(await toolPanel.isVisible(), `${width}px: seleccionar una herramienta debe abrir su panel`);
+    assert.equal(await page.locator('#workspace-tool-mobile-menu').isVisible(), false, `${width}px: el menú y el panel no deben quedar superpuestos`);
+    await toolPanel.getByRole('button', { name: 'Cerrar herramienta Contenido' }).click();
+    assert.ok(navSize.width >= navSize.scrollWidth, `${width}px: la barra de herramientas no debe ocultar opciones tras un deslizamiento horizontal`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px: editor desborda horizontalmente`);
     await context.close();
     console.log(`✓ Encabezado del editor: ${width}px`);

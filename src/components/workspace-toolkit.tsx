@@ -44,14 +44,17 @@ export function WorkspaceToolDock({
   onOpenAssistant: () => void;
 }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileGroupOpen, setMobileGroupOpen] = useState<string | null>(null);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const toolButtonRefs = useRef<Partial<Record<WorkspaceToolId, HTMLButtonElement | null>>>({});
+  const mobileGroupButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const panelCloseRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const toolGroups: { label: string; tools: WorkspaceToolId[] }[] = [
-    { label: 'Crear y editar', tools: ['content', 'blocks', 'design'] },
-    { label: 'Organizar', tools: ['pages'] },
-    { label: 'Revisar', tools: ['ai', 'history'] },
+  const mobileGroups: { id: string; label: string; mobileLabel: string; symbol: string; tools: WorkspaceToolId[] }[] = [
+    { id: 'create', label: 'Crear y editar', mobileLabel: 'Crear', symbol: '✳', tools: ['content', 'blocks', 'design'] },
+    { id: 'organize', label: 'Organizar', mobileLabel: 'Organizar', symbol: '▤', tools: ['pages'] },
+    { id: 'review', label: 'Revisar', mobileLabel: 'Revisar', symbol: '↶', tools: ['ai', 'history'] },
+    { id: 'navigate', label: 'Navegación', mobileLabel: 'Más', symbol: '⌕', tools: [] },
   ];
   const closeToolPanel = (tool: WorkspaceToolId | null = activeTool) => {
     if (!tool) return;
@@ -60,17 +63,35 @@ export function WorkspaceToolDock({
     requestAnimationFrame(() => target?.focus({ preventScroll: true }));
     returnFocusRef.current = null;
   };
-  const selectTool = (tool: WorkspaceToolId) => {
+  const selectTool = (tool: WorkspaceToolId, restoreTarget?: HTMLElement | null) => {
     if (activeTool === tool) {
-      returnFocusRef.current = toolButtonRefs.current[tool] ?? returnFocusRef.current;
+      returnFocusRef.current = restoreTarget ?? toolButtonRefs.current[tool] ?? returnFocusRef.current;
       closeToolPanel(tool);
       return;
     }
     const focused = document.activeElement;
-    returnFocusRef.current = focused instanceof HTMLElement && focused !== document.body
+    returnFocusRef.current = restoreTarget ?? (focused instanceof HTMLElement && focused !== document.body
       ? focused.closest('#workspace-command-dialog') ? paletteTriggerRef.current : focused
-      : toolButtonRefs.current[tool] ?? paletteTriggerRef.current;
+      : toolButtonRefs.current[tool] ?? paletteTriggerRef.current);
     onSelect(tool);
+  };
+  const toggleMobileGroup = (groupId: string) => {
+    const trigger = mobileGroupButtonRefs.current[groupId];
+    if (activeTool) {
+      returnFocusRef.current = trigger ?? null;
+      onSelect(null);
+    }
+    setMobileGroupOpen((open) => open === groupId ? null : groupId);
+  };
+  const closeMobileGroup = (groupId: string, deferFocus = true) => {
+    const trigger = mobileGroupButtonRefs.current[groupId];
+    if (activeTool) {
+      returnFocusRef.current = trigger ?? null;
+      onSelect(null);
+    }
+    setMobileGroupOpen(null);
+    if (deferFocus) requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
+    else trigger?.focus({ preventScroll: true });
   };
   useEffect(() => {
     if (!activeTool) return;
@@ -87,6 +108,18 @@ export function WorkspaceToolDock({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTool, paletteOpen]);
+  useEffect(() => {
+    if (!mobileGroupOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      const trigger = mobileGroupButtonRefs.current[mobileGroupOpen];
+      setMobileGroupOpen(null);
+      requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileGroupOpen]);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -110,10 +143,17 @@ export function WorkspaceToolDock({
     if (id === 'redo') { history.redo(); return; }
     onSelect(id);
   };
+  const selectedMobileGroup = mobileGroups.find((group) => group.id === mobileGroupOpen);
   return <div className="workspace-tool-dock">
     {activeTool && <WorkspaceToolPanel tool={activeTool} project={project} onChange={onChange} onToast={onToast} history={history} onClose={() => closeToolPanel(activeTool)} closeButtonRef={panelCloseRef} />}
     {paletteOpen && <WorkspaceCommandPalette canUndo={history.canUndo} canRedo={history.canRedo} projectType={project.type} onRun={runCommand} onClose={() => setPaletteOpen(false)} triggerRef={paletteTriggerRef} />}
-    <nav className="workspace-tool-nav" aria-label="Herramientas disponibles en todos los editores">{toolGroups.map((group) => <div className="workspace-tool-group" role="group" aria-label={group.label} key={group.label}><span className="workspace-tool-group-label">{group.label}</span><div className="workspace-tool-group-buttons">{group.tools.map((tool) => <button type="button" key={tool} ref={(element) => { toolButtonRefs.current[tool] = element; }} id={`workspace-tool-trigger-${tool}`} title={toolDescriptions[tool]} aria-label={`${toolLabels[tool]}: ${toolDescriptions[tool]}`} aria-controls={activeTool === tool ? 'workspace-tool-panel' : undefined} aria-expanded={activeTool === tool} className={activeTool === tool ? 'is-active' : ''} aria-pressed={activeTool === tool} onClick={() => selectTool(tool)}><span aria-hidden="true">{toolSymbols[tool]}</span>{toolLabels[tool]}</button>)}</div></div>)}<button type="button" className="workspace-chat-trigger" aria-label="Abrir Chat general sobre todos los proyectos" title="Chat general · todos tus proyectos" onClick={onOpenAssistant}><span aria-hidden="true">✳</span>Chat general</button><button type="button" ref={paletteTriggerRef} className="workspace-command-trigger" aria-haspopup="dialog" aria-expanded={paletteOpen} aria-controls="workspace-command-dialog" aria-keyshortcuts="Control+K Meta+K" title="Buscar chat, herramientas y acciones (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}><span aria-hidden="true">⌕</span>Buscar<kbd>⌘K</kbd></button></nav>
+    <div className="workspace-tool-mobile-menu" id="workspace-tool-mobile-menu" role="region" aria-label={selectedMobileGroup ? `${selectedMobileGroup.label}: herramientas disponibles` : 'Herramientas móviles'} hidden={!selectedMobileGroup}>
+      {selectedMobileGroup && <><div className="workspace-tool-mobile-menu-head"><strong>{selectedMobileGroup.label}</strong><button type="button" className="workspace-tool-mobile-menu-close" aria-label="Cerrar categorías de herramientas" onClick={() => { const trigger = mobileGroupButtonRefs.current[selectedMobileGroup.id]; setMobileGroupOpen(null); requestAnimationFrame(() => trigger?.focus({ preventScroll: true })); }}>×</button></div><div className="workspace-tool-mobile-menu-items">
+        {selectedMobileGroup.tools.map((tool) => <button type="button" className="workspace-tool-mobile-item" key={tool} id={`workspace-tool-mobile-trigger-${tool}`} aria-controls={activeTool === tool ? 'workspace-tool-panel' : undefined} aria-expanded={activeTool === tool} aria-pressed={activeTool === tool} onClick={() => { selectTool(tool, mobileGroupButtonRefs.current[selectedMobileGroup.id]); setMobileGroupOpen(null); }}><span className="workspace-tool-mobile-symbol" aria-hidden="true">{toolSymbols[tool]}</span><span><strong>{toolLabels[tool]}</strong><small>{toolDescriptions[tool]}</small></span>{activeTool === tool && <span className="workspace-tool-mobile-active" aria-label="Herramienta abierta">✓</span>}</button>)}
+        {selectedMobileGroup.id === 'navigate' && <><button type="button" className="workspace-tool-mobile-item" onClick={() => { closeMobileGroup('navigate', false); onOpenAssistant(); }}><span className="workspace-tool-mobile-symbol" aria-hidden="true">✳</span><span><strong>Chat general</strong><small>Conversaciones guardadas y proyectos</small></span></button><button type="button" className="workspace-tool-mobile-item" aria-haspopup="dialog" aria-expanded={paletteOpen} aria-controls="workspace-command-dialog" aria-keyshortcuts="Control+K Meta+K" onClick={() => { const trigger = mobileGroupButtonRefs.current.navigate; paletteTriggerRef.current = trigger; closeMobileGroup('navigate', false); setPaletteOpen(true); }}><span className="workspace-tool-mobile-symbol" aria-hidden="true">⌕</span><span><strong>Buscar herramientas</strong><small>Acciones y accesos rápidos · ⌘K</small></span></button></>}
+      </div></>}
+    </div>
+    <nav className="workspace-tool-nav" aria-label="Herramientas disponibles en todos los editores">{mobileGroups.map((group) => <div className={`workspace-tool-group ${group.id === 'navigate' ? 'workspace-tool-navigation-group' : ''}`} role="group" aria-label={group.label} key={group.id}><span className="workspace-tool-group-label">{group.label}</span><button type="button" className="workspace-tool-mobile-trigger" ref={(element) => { mobileGroupButtonRefs.current[group.id] = element; }} aria-expanded={mobileGroupOpen === group.id} aria-controls="workspace-tool-mobile-menu" onClick={() => toggleMobileGroup(group.id)}><span aria-hidden="true">{group.symbol}</span>{group.mobileLabel}</button><div className="workspace-tool-group-buttons">{group.tools.map((tool) => <button type="button" key={tool} ref={(element) => { toolButtonRefs.current[tool] = element; }} id={`workspace-tool-trigger-${tool}`} title={toolDescriptions[tool]} aria-label={`${toolLabels[tool]}: ${toolDescriptions[tool]}`} aria-controls={activeTool === tool ? 'workspace-tool-panel' : undefined} aria-expanded={activeTool === tool} className={activeTool === tool ? 'is-active' : ''} aria-pressed={activeTool === tool} onClick={() => selectTool(tool)}><span aria-hidden="true">{toolSymbols[tool]}</span>{toolLabels[tool]}</button>)}</div>{group.id === 'navigate' && <div className="workspace-tool-group-buttons"><button type="button" className="workspace-chat-trigger" aria-label="Abrir Chat general sobre todos los proyectos" title="Chat general · todos tus proyectos" onClick={onOpenAssistant}><span aria-hidden="true">✳</span>Chat general</button><button type="button" ref={paletteTriggerRef} className="workspace-command-trigger" aria-haspopup="dialog" aria-expanded={paletteOpen} aria-controls="workspace-command-dialog" aria-keyshortcuts="Control+K Meta+K" title="Buscar chat, herramientas y acciones (Ctrl/Cmd+K)" onClick={(event) => { paletteTriggerRef.current = event.currentTarget; setPaletteOpen(true); }}><span aria-hidden="true">⌕</span>Buscar<kbd>⌘K</kbd></button></div>}</div>)}</nav>
   </div>;
 }
 
