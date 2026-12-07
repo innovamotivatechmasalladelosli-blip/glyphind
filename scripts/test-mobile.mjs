@@ -42,6 +42,8 @@ try {
       assert.ok(await page.getByLabel('Filtrar por tipo').isVisible());
       assert.ok(await page.getByLabel('Ordenar proyectos').isVisible());
       await filterTrigger.click();
+      const resultsBox = await page.locator('.toolbar-result').boundingBox();
+      assert.ok(resultsBox && resultsBox.x >= 0 && resultsBox.x + resultsBox.width <= size.width, `${size.name}: el contador de proyectos debe caber en pantalla`);
     }
     await page.getByRole('button', { name: 'Abrir Chat general sobre todos tus proyectos', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Chat general' });
