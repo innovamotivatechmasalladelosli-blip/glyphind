@@ -1,0 +1,21 @@
+name = "glyphind-chat-ai"
+main = "index.ts"
+compatibility_date = "2026-12-07"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[ai]
+binding = "AI"
+
+[vars]
+ALLOWED_ORIGINS = "https://innovamotivatechmasalladelosli-blip.github.io,http://localhost:3000,http://127.0.0.1:3000"
+
+[[ratelimits]]
+name = "CHAT_AI_RATE_LIMIT"
+namespace_id = "2026120701"
+
+  [ratelimits.simple]
+  limit = 6
+  period = 60

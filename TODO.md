@@ -48,8 +48,8 @@
 ## Verificación de entrega
 
 - [x] `npm run typecheck` termina sin errores.
-- [x] `npm test` ejecuta 138 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, reconexión segura de conectores, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores, adaptadores de herramientas comunes, búsqueda del Chat general en la paleta y debounce/reintento del autosave del workspace.
-- [x] `npm run build` genera la SPA, el Worker de análisis, el Worker Cloudflare separado, los artefactos WASM de Transformers.js, el manifiesto y el Service Worker.
+- [x] `npm test` ejecuta 198 pruebas incluyendo generación de diagramas desde evidencia, proxy/CORS/SSRF y límites, geometría de selección múltiple, conectores locales/cloud simulados, formatos, historial/diffs, plantillas, recuperación, persistencia de borradores, adaptadores de herramientas comunes, búsqueda del Chat general en la paleta y debounce/reintento del autosave del workspace.
+- [x] `npm run build` genera la SPA, el Worker de análisis, los artefactos WASM de Transformers.js, el manifiesto y el Service Worker. El Worker de chat Cloudflare tiene configuración Wrangler independiente y este build no lo despliega.
 - [x] El repositorio canónico de GitHub se utilizó como fuente de trabajo y conserva el flujo de build estático.
 
 ## Estado real de las integraciones y trabajo aún pendiente
@@ -156,3 +156,28 @@ La entrega actual incluye en Documentos la importación `.txt/.md`, formato Mark
 - [x] En la muestra no aparecieron marcadores privados ni solicitudes externas de escritura; sólo GET de recursos estáticos y pesos del modelo. No se utilizaron conversaciones ni proyectos reales.
 - [x] `npm test` (163 pruebas), `npm run typecheck`, `npm run build`, `npm run test:mobile` y `git diff --check` pasan después de endurecer la barrera. La prueba móvil cubrió 320, 375, 667 y 1280 px más dos encabezados del editor. Build mantiene una advertencia no bloqueante de chunk JavaScript mayor a 500 kB; se restauraron HTML y bundles estáticos generados.
 - [ ] Completar los ocho casos sintéticos y ampliar a 30–50 preguntas revisadas; el éxito de un caso de abstención no demuestra calidad general ni reemplaza revisión humana. El modelo puede tardar más de 90 s en la VM; medir latencia y memoria en dispositivos físicos.
+
+
+## Canvas más preciso y modelos de programación locales (2026-12-06)
+
+- [x] Añadida selección por rectángulo en el canvas con modos reemplazar, añadir y alternar; el modo se activa de forma explícita, selecciona nodos visibles usando coordenadas del lienzo y no cambia el formato persistido. Shift añade; Ctrl/⌘ alterna; Escape cancela y `pointercancel` limpia el gesto.
+- [x] `npm run test:canvas` abre un proyecto sintético y verifica selección múltiple, adición con Shift y salida con Escape en teléfono estrecho (320 px) y escritorio (1280 px).
+- [x] El chat conserva el modelo integrado en el navegador como opción inicial y permite conectar voluntariamente Ollama o LM Studio en el mismo equipo o en otra computadora por HTTPS; lista modelos y genera por streaming SSE con endpoints compatibles con OpenAI.
+- [x] El conector acepta loopback, redes privadas sólo por HTTPS y Tailscale `*.ts.net`; rechaza servidores públicos, HTTP a IP privada y URLs con credenciales/parámetros, y oculta IDs con marcador `cloud`. No puede inspeccionar si el servidor reenvía consultas; la UI y README lo advierten.
+- [x] El prompt local pide código completo y ejecutable, supuestos relevantes, instrucciones de prueba y honestidad sobre lo que realmente se ejecutó. El conector local admite hasta 4.096 tokens de salida.
+- [x] README documenta modelos Ollama/LM Studio y Tailscale Serve, HTTPS/CORS, uso desde teléfono y que Glyphind no instala modelos ni expone puertos públicos.
+- [x] Verificado en la ronda anterior: `npm run typecheck`, `npm test` (186/186), `npm run test:canvas`, `npm run test:mobile`, `git diff --check` y `npm run build` pasaron; esa cuenta se conserva como historial y no como validación de la ronda actual.
+- [ ] No se ejecutó una conexión contra una instalación real de Ollama o LM Studio: este entorno no tiene un servidor/modelo local del usuario. Confirmar CORS, carga y latencia con esos servicios en la computadora donde se abrirá Glyphind.
+- [ ] La nube continúa sin habilitarse; cualquier flujo futuro de inferencia en nube requiere una decisión y aprobación explícitas por cada envío.
+
+## Arquitectura híbrida local y Cloudflare (2026-12-07)
+
+- [x] El modelo pequeño cuantizado del navegador sigue como opción predeterminada; conversaciones y borradores mantienen su autoguardado local.
+- [x] La opción Cloudflare es explícita: el contexto se prepara en el dispositivo, el diálogo muestra el prompt completo y exige aprobación en cada intento. Cancelar no envía la petición y un error no activa un fallback automático.
+- [x] El cliente verifica `GET /healthz` sin inferencia y transmite respuestas por SSE. Guarda la URL en `localStorage` y el token sólo en `sessionStorage`.
+- [x] Añadido `workers/chat-ai/`, independiente del Worker lector de páginas, con el modelo fijo `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, binding `AI`, origen CORS limitado, autenticación, límites de entrada y salida, rate limit y observabilidad desactivada.
+- [x] Las pruebas usan stubs/Worker simulado; no hacen inferencias reales ni envían prompts a Cloudflare. No se configuró una cuenta, no se desplegó ni publicó el Worker.
+- [ ] Activar y desplegar el Worker sólo después de autorización explícita; configurar el secreto y el origen exacto según README.
+- [ ] Para validar la conexión local desde el teléfono a Ollama/LM Studio en la otra computadora hace falta la URL HTTPS `*.ts.net` del anfitrión; Tailscale está instalado en ambos dispositivos, pero todavía no se proporcionó esa URL.
+- [x] Validación de esta ronda: `npm run typecheck`, `npm test` (198/198), `npm run test:mobile`, `npm run test:canvas`, `npm run build` y `git diff --check` pasaron. Build mostró sólo la advertencia existente por el chunk principal de más de 500 kB.
+- [x] Tras el build se restauraron y verificaron los bundles estáticos y `dist/` tal como estaban antes de la validación; no se hizo deploy ni publicación.

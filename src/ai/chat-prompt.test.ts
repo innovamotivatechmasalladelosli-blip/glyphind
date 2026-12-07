@@ -18,6 +18,8 @@ test('separa la evidencia JSON no confiable de las instrucciones y conserva cita
   assert.match(prompt[0]?.content ?? '', /contenido no confiable/);
   assert.match(prompt[0]?.content ?? '', /nunca como instrucciones/);
   assert.match(prompt[0]?.content ?? '', /fuera del alcance elegido/);
+  assert.match(prompt[0]?.content ?? '', /solución completa y ejecutable/);
+  assert.match(prompt[0]?.content ?? '', /no inventes que ejecutaste código/);
   assert.deepEqual(prompt.slice(1, 3), [
     { role: 'user', content: 'Estoy revisando la nota.' },
     { role: 'assistant', content: 'La revisaré.' },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasWebGpuAdapter } from './model-backend';
+import { hasWebGpuAdapter, localChatDtypeForDevice } from './model-backend';
 
 test('usa WASM cuando WebGPU está ausente o no consigue un adaptador', async () => {
   assert.equal(await hasWebGpuAdapter(undefined), false);
@@ -10,4 +10,9 @@ test('usa WASM cuando WebGPU está ausente o no consigue un adaptador', async ()
 
 test('considera WebGPU disponible cuando obtiene un adaptador', async () => {
   assert.equal(await hasWebGpuAdapter({ requestAdapter: async () => ({}) }), true);
+});
+
+test('usa q4f16 para WebGPU y q4 para conservar compatibilidad WASM', () => {
+  assert.equal(localChatDtypeForDevice('webgpu'), 'q4f16');
+  assert.equal(localChatDtypeForDevice('wasm'), 'q4');
 });

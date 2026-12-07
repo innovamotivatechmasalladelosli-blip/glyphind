@@ -8,6 +8,9 @@ import { citationChecksUnavailable, reviewAnswerCitations } from '../ai/citation
 import { guardProjectAnswer, priorMessageWithinScope, projectQuestionRequiresEvidence, projectQuestionScopeReply } from '../ai/project-answer-guard';
 import type { ContextEmbeddingProgress } from '../ai/context-embeddings';
 import { isLocalChatModelReady, prepareLocalChatModel, streamLocalChat, type LocalChatMessage, type LocalChatProgress } from '../ai/localChat';
+import { DEFAULT_LOCAL_SERVER_URL, listLocalServerModels, normalizeLocalServerUrl, readLocalServerSettings, saveLocalServerSettings, streamLocalServerChat } from '../ai/local-server';
+import { clearCloudflareChatToken, CLOUDFLARE_CHAT_MAX_TOKENS, CLOUDFLARE_CHAT_MODEL_ID, inspectCloudflareChatWorker, readCloudflareChatToken, readCloudflareChatUrl, saveCloudflareChatToken, saveCloudflareChatUrl, streamCloudflareChat } from '../ai/cloudflare-chat';
+import { CloudflareChatConsent } from './cloudflare-chat-consent';
 import { ConversationAutosaver, type ConversationSaveStatus } from '../storage/conversation-autosave';
 import { conversationRepository } from '../storage/conversations';
 import { persistWorkspaceRecoverySnapshot } from '../storage/workspace';
@@ -21,6 +24,15 @@ type Props = {
 type SaveState = 'loading' | 'clean' | ConversationSaveStatus;
 
 type ModelState = 'idle' | 'loading' | 'ready' | 'error';
+type ChatBackend = 'browser' | 'server' | 'cloudflare';
+type PendingCloudConsent = {
+  conversationId: string;
+  question: string;
+  scope: ConversationScope;
+  prompt: LocalChatMessage[];
+  context: Awaited<ReturnType<typeof retrieveProjectContextSemantically>>;
+  requiresEvidence: boolean;
+};
 
 function AssistantIcon({ name, size = 16 }: { name: 'spark' | 'plus' | 'close' | 'trash' | 'arrow'; size?: number }) {
   const paths = {
@@ -90,6 +102,20 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
   const [deletingConversationIds, setDeletingConversationIds] = useState<string[]>([]);
   const [modelState, setModelState] = useState<ModelState>(() => isLocalChatModelReady() ? 'ready' : 'idle');
+  const [backend, setBackend] = useState<ChatBackend>('browser');
+  const [serverBaseUrl, setServerBaseUrl] = useState(() => readLocalServerSettings().baseUrl || DEFAULT_LOCAL_SERVER_URL);
+  const [serverModel, setServerModel] = useState(() => readLocalServerSettings().model);
+  const [serverModels, setServerModels] = useState<string[]>([]);
+  const [serverConnected, setServerConnected] = useState(false);
+  const [serverBusy, setServerBusy] = useState(false);
+  const [serverError, setServerError] = useState('');
+  const [cloudflareUrl, setCloudflareUrl] = useState(() => readCloudflareChatUrl());
+  const [cloudflareToken, setCloudflareToken] = useState(() => readCloudflareChatToken());
+  const [cloudflareConnected, setCloudflareConnected] = useState(false);
+  const [cloudflareBusy, setCloudflareBusy] = useState(false);
+  const [cloudflareError, setCloudflareError] = useState('');
+  const [cloudConsent, setCloudConsent] = useState<PendingCloudConsent | null>(null);
+  const [cloudSending, setCloudSending] = useState(false);
   const [modelProgress, setModelProgress] = useState('');
   const [modelError, setModelError] = useState('');
   const [error, setError] = useState('');
@@ -215,117 +241,237 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     }
   };
 
+  const connectLocalServer = async () => {
+    if (serverBusy || busy) return;
+    setServerBusy(true);
+    setServerError('');
+    setServerConnected(false);
+    try {
+      const baseUrl = normalizeLocalServerUrl(serverBaseUrl);
+      const models = await listLocalServerModels(baseUrl);
+      if (!models.length) throw new Error('No se encontraron modelos locales disponibles. Descarga uno en Ollama o carga uno en LM Studio y vuelve a buscar.');
+      const selectedModel = models.some((model) => model.id === serverModel) ? serverModel : models[0].id;
+      saveLocalServerSettings({ baseUrl, model: selectedModel });
+      setServerBaseUrl(baseUrl);
+      setServerModels(models.map((model) => model.id));
+      setServerModel(selectedModel);
+      setServerConnected(true);
+        setModelProgress(`Conectado a ${selectedModel} en el servidor local configurado.`);
+    } catch (connectionError) {
+      setServerModels([]);
+      setServerError(connectionError instanceof Error ? connectionError.message : 'No se pudo conectar con el servidor local.');
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const connectCloudflareWorker = async () => {
+    if (cloudflareBusy || busy) return;
+    setCloudflareBusy(true);
+    setCloudflareError('');
+    setCloudflareConnected(false);
+    try {
+      const endpoint = saveCloudflareChatUrl(cloudflareUrl);
+      saveCloudflareChatToken(cloudflareToken);
+      const accessToken = readCloudflareChatToken();
+      const info = await inspectCloudflareChatWorker(endpoint, accessToken);
+      setCloudflareUrl(endpoint);
+      setCloudflareConnected(true);
+      setModelProgress(`Conectado a Cloudflare Workers AI · ${info.model} · la inferencia sólo ocurre después de aprobar cada prompt.`);
+    } catch (connectionError) {
+      setCloudflareError(connectionError instanceof Error ? connectionError.message : 'No se pudo verificar el Worker de Cloudflare.');
+    } finally {
+      setCloudflareBusy(false);
+    }
+  };
+
+  const appendUserTurn = (conversation: ChatConversation, question: string, scope: ConversationScope) => {
+    const userMessage: ConversationMessage = { id: createLocalId('message'), role: 'user', content: question, createdAt: Date.now(), scope };
+    const assistantId = createLocalId('message');
+    activeGeneratingMessageIdsRef.current.add(assistantId);
+    const withUser = appendConversationMessage(conversation, userMessage);
+    const withAssistant = appendConversationMessage(withUser, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now(), status: 'generating', scope });
+    setCurrent(withAssistant);
+    return assistantId;
+  };
+
+  const finishAssistantTurn = async (
+    assistantId: string,
+    question: string,
+    scope: ConversationScope,
+    context: PendingCloudConsent['context'],
+    answer: string,
+    provider: ChatBackend,
+  ) => {
+    const finalAnswer = answer.trim() || 'No pude producir una respuesta útil con el contexto disponible. Intenta reformular la pregunta.';
+    let citationChecks: CitationCheck[] | undefined;
+    if (context.citations.length && context.retrievalMode === 'semantic') {
+      try {
+        citationChecks = await reviewAnswerCitations(finalAnswer, context.citations, (progress) => setModelProgress(contextProgressLabel(progress)));
+      } catch {
+        citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
+      }
+    } else if (context.citations.length) {
+      citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
+    }
+    const guarded = guardProjectAnswer({ answer: finalAnswer, question, scope, projects, citations: context.citations, citationChecks: citationChecks ?? [] });
+    setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
+      ...message,
+      status: 'complete',
+      citations: guarded.citations,
+      citationChecks: guarded.citationChecks,
+      content: guarded.answer,
+    })) : conversation);
+    const outcomeLabel = guarded.outcome === 'abstained'
+      ? 'Me abstuve porque las fuentes del alcance no respaldaban la respuesta.'
+      : guarded.outcome === 'annotated'
+        ? 'Respuesta contrastada y enlazada a evidencia pertinente.'
+        : provider === 'cloudflare'
+          ? 'Respuesta de Cloudflare revisada; el prompt sólo se envió con tu aprobación.'
+          : 'Respuesta local revisada; el contenido del proyecto no salió del dispositivo.';
+    setModelProgress(`${outcomeLabel}${context.retrievalMode === 'lexical' ? ' La búsqueda semántica no estuvo disponible; se usaron coincidencias de palabras.' : ''}`);
+  };
+
   const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
-    const question = current?.draft?.trim() ?? '';
-    if (!current || !question || busy || modelState !== 'ready') return;
-    if (current.scope.mode === 'selected-projects' && !projects.some((project) => current.scope.projectIds.includes(project.id))) {
+    const conversation = current;
+    const question = conversation?.draft?.trim() ?? '';
+    if (!conversation || !question || busy || !chatReady) return;
+    if (conversation.scope.mode === 'selected-projects' && !projects.some((project) => conversation.scope.projectIds.includes(project.id))) {
       setError('Selecciona al menos un proyecto disponible o cambia el alcance de la conversación.');
       return;
     }
     setError('');
     setBusy(true);
-    const userMessage: ConversationMessage = { id: createLocalId('message'), role: 'user', content: question, createdAt: Date.now(), scope: current.scope };
-    const assistantId = createLocalId('message');
-    activeGeneratingMessageIdsRef.current.add(assistantId);
-    const withUser = appendConversationMessage(current, userMessage);
-    const withAssistant = appendConversationMessage(withUser, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now(), status: 'generating', scope: current.scope });
-    setCurrent(withAssistant);
+    let assistantId: string | null = null;
+    let waitingForConsent = false;
+    const beginTurn = () => {
+      if (!assistantId) assistantId = appendUserTurn(conversation, question, conversation.scope);
+      return assistantId;
+    };
     try {
-      const scopeReply = projectQuestionScopeReply(question, projects, current.scope);
+      const scopeReply = projectQuestionScopeReply(question, projects, conversation.scope);
       if (scopeReply) {
-        setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
+        const id = beginTurn();
+        setCurrent((selected) => selected ? updateMessage(selected, id, (message) => ({
           ...message,
           status: 'complete',
           citations: [],
           citationChecks: [],
           content: scopeReply,
-        })) : conversation);
+        })) : selected);
         setModelProgress('Consulta detenida por la regla local de alcance; no se recuperó contexto fuera de la selección.');
         return;
       }
-      const recentProjectQuestions = current.messages
-        .filter((message) => message.role === 'user' && message.status !== 'error' && message.content.trim() && priorMessageWithinScope(message.scope, current.scope))
+      const recentProjectQuestions = conversation.messages
+        .filter((message) => message.role === 'user' && message.status !== 'error' && message.content.trim() && priorMessageWithinScope(message.scope, conversation.scope))
         .slice(-2)
         .map((message) => message.content.trim());
       const contextQuery = [...recentProjectQuestions, question].join('\n');
-      const context = await retrieveProjectContextSemantically(contextQuery, projects, current.scope, (progress) => setModelProgress(contextProgressLabel(progress)));
-      const requiresEvidence = projectQuestionRequiresEvidence(question, projects, current.scope, context.citations.length > 0);
+      const context = await retrieveProjectContextSemantically(contextQuery, projects, conversation.scope, (progress) => setModelProgress(contextProgressLabel(progress)));
+      const requiresEvidence = projectQuestionRequiresEvidence(question, projects, conversation.scope, context.citations.length > 0);
       if (requiresEvidence && !context.citations.length) {
-        const guarded = guardProjectAnswer({ answer: '', question, scope: current.scope, projects, citations: [], citationChecks: [] });
-        setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
+        const guarded = guardProjectAnswer({ answer: '', question, scope: conversation.scope, projects, citations: [], citationChecks: [] });
+        const id = beginTurn();
+        setCurrent((selected) => selected ? updateMessage(selected, id, (message) => ({
           ...message,
           status: 'complete',
           citations: [],
           citationChecks: [],
           content: guarded.answer,
-        })) : conversation);
+        })) : selected);
         setModelProgress('Me abstuve: no encontré una fuente local pertinente dentro del alcance.');
         return;
       }
-      const priorMessages: LocalChatMessage[] = current.messages
-        .filter((message) => message.status !== 'generating' && message.content.trim() && priorMessageWithinScope(message.scope, current.scope))
+      const priorMessages: LocalChatMessage[] = conversation.messages
+        .filter((message) => message.status !== 'generating' && message.content.trim() && priorMessageWithinScope(message.scope, conversation.scope))
         .slice(-8)
         .map(({ role, content }) => ({ role, content }));
       const prompt = buildLocalChatPrompt({
         question,
         priorMessages,
-        scope: current.scope,
+        scope: conversation.scope,
         contextText: context.contextText,
         retrievalMode: context.retrievalMode,
       });
+      if (backend === 'cloudflare') {
+        setCloudConsent({ conversationId: conversation.id, question, scope: conversation.scope, prompt, context, requiresEvidence });
+        setModelProgress('Contexto preparado localmente. Revisa el prompt completo; no se ha enviado a Cloudflare.');
+        waitingForConsent = true;
+        return;
+      }
+      const id = beginTurn();
       let generatedAnswer = '';
-      await streamLocalChat(prompt, (token) => {
+      const receiveToken = (token: string) => {
         generatedAnswer += token;
         if (!requiresEvidence) {
-          setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({ ...message, content: message.content + token })) : conversation);
+          setCurrent((selected) => selected ? updateMessage(selected, id, (message) => ({ ...message, content: message.content + token })) : selected);
         }
-      }, (progress) => {
-        if (progress.stage === 'generating') setModelProgress(modelProgressLabel(progress));
-      });
-      const finalAnswer = generatedAnswer.trim() || 'No pude producir una respuesta útil con el contexto disponible. Intenta reformular la pregunta.';
-      let citationChecks: CitationCheck[] | undefined;
-      if (context.citations.length && context.retrievalMode === 'semantic') {
-        try {
-          citationChecks = await reviewAnswerCitations(finalAnswer, context.citations, (progress) => setModelProgress(contextProgressLabel(progress)));
-        } catch {
-          citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
-        }
-      } else if (context.citations.length) {
-        citationChecks = citationChecksUnavailable(finalAnswer, context.citations);
+      };
+      if (backend === 'browser') {
+        await streamLocalChat(prompt, receiveToken, (progress) => {
+          if (progress.stage === 'generating') setModelProgress(modelProgressLabel(progress));
+        });
+      } else if (backend === 'server') {
+        setModelProgress(`Generando con ${serverModel} en el servidor local configurado…`);
+        await streamLocalServerChat(serverBaseUrl, serverModel, prompt, receiveToken);
       }
-      const guarded = guardProjectAnswer({
-        answer: finalAnswer,
-        question,
-        scope: current.scope,
-        projects,
-        citations: context.citations,
-        citationChecks: citationChecks ?? [],
-      });
-      setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (message) => ({
-        ...message,
-        status: 'complete',
-        citations: guarded.citations,
-        citationChecks: guarded.citationChecks,
-        content: guarded.answer,
-      })) : conversation);
-      const outcomeLabel = guarded.outcome === 'abstained'
-        ? 'Me abstuve porque las fuentes del alcance no respaldaban la respuesta.'
-        : guarded.outcome === 'annotated'
-          ? 'Respuesta local contrastada y enlazada a evidencia pertinente.'
-          : 'Respuesta local revisada; el contenido del proyecto no salió del dispositivo.';
-      setModelProgress(`${outcomeLabel}${context.retrievalMode === 'lexical' ? ' La búsqueda semántica no estuvo disponible; se usaron coincidencias de palabras.' : ''}`);
+      await finishAssistantTurn(id, question, conversation.scope, context, generatedAnswer, backend);
     } catch (generationError) {
       const message = generationError instanceof Error ? generationError.message : 'No se pudo generar la respuesta.';
       setError(message);
-      if (!isLocalChatModelReady()) {
+      if (backend === 'browser' && !isLocalChatModelReady()) {
         setModelState('error');
         setModelError('El modelo local dejó de estar disponible. Vuelve a preparar el chat para reintentarlo.');
         setModelProgress('');
       }
-      setCurrent((conversation) => conversation ? updateMessage(conversation, assistantId, (item) => ({ ...item, status: 'error', content: item.content || 'No se pudo generar una respuesta. Puedes volver a intentarlo.' })) : conversation);
+      if (assistantId) setCurrent((selected) => selected ? updateMessage(selected, assistantId as string, (item) => ({ ...item, status: 'error', content: item.content || 'No se pudo generar una respuesta. Puedes volver a intentarlo.' })) : selected);
+    } finally {
+      if (!waitingForConsent) {
+        if (assistantId) activeGeneratingMessageIdsRef.current.delete(assistantId);
+        setBusy(false);
+      }
+    }
+  };
+
+  const cancelCloudSend = () => {
+    if (cloudSending) return;
+    setCloudConsent(null);
+    setBusy(false);
+    setModelProgress('Envío cancelado; no se envió contenido a Cloudflare.');
+  };
+
+  const confirmCloudSend = async () => {
+    const pendingConsent = cloudConsent;
+    const conversation = current;
+    if (!pendingConsent || !conversation || conversation.id !== pendingConsent.conversationId || cloudSending || !cloudflareConnected) return;
+    setCloudSending(true);
+    setError('');
+    const assistantId = appendUserTurn(conversation, pendingConsent.question, pendingConsent.scope);
+    let generatedAnswer = '';
+    const receiveToken = (token: string) => {
+      generatedAnswer += token;
+      if (!pendingConsent.requiresEvidence) {
+        setCurrent((selected) => selected ? updateMessage(selected, assistantId, (message) => ({ ...message, content: message.content + token })) : selected);
+      }
+    };
+    setModelProgress(`Enviando una vez a Cloudflare · ${CLOUDFLARE_CHAT_MODEL_ID}…`);
+    try {
+      await streamCloudflareChat(cloudflareUrl, cloudflareToken, pendingConsent.prompt, receiveToken);
+      await finishAssistantTurn(assistantId, pendingConsent.question, pendingConsent.scope, pendingConsent.context, generatedAnswer, 'cloudflare');
+    } catch (generationError) {
+      const message = generationError instanceof Error ? generationError.message : 'No se pudo completar la solicitud Cloudflare.';
+      setError(message);
+      setModelProgress('La solicitud Cloudflare falló; no hubo fallback automático. Se conserva la respuesta parcial si la hubo.');
+      setCurrent((selected) => selected ? updateMessage(selected, assistantId, (item) => ({
+        ...item,
+        status: 'error',
+        content: item.content || generatedAnswer || 'No se pudo generar una respuesta. Puedes volver a intentarlo con una nueva aprobación.',
+      })) : selected);
     } finally {
       activeGeneratingMessageIdsRef.current.delete(assistantId);
+      setCloudConsent(null);
+      setCloudSending(false);
       setBusy(false);
     }
   };
@@ -363,6 +509,7 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
     const handleDialogKeyDown = (event: KeyboardEvent) => {
       const dialog = dialogRef.current;
       if (!dialog) return;
+      if (document.querySelector('.cloudflare-chat-consent-modal')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         if (!busyRef.current) void closeAssistantRef.current();
@@ -409,6 +556,11 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
   const missingProjectIds = current?.scope.mode === 'selected-projects'
     ? current.scope.projectIds.filter((id) => !projects.some((project) => project.id === id))
     : [];
+  const chatReady = backend === 'browser'
+    ? modelState === 'ready'
+    : backend === 'server'
+      ? serverConnected && Boolean(serverModel) && serverModels.includes(serverModel)
+      : cloudflareConnected && Boolean(cloudflareUrl && cloudflareToken);
 
   return (
     <div className="chat-assistant-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) void closeAssistant(); }}>
@@ -452,15 +604,52 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
               {current?.scope.mode === 'selected-projects' && <div className="chat-project-picker" aria-label="Proyectos incluidos">{projects.length ? projects.map((project) => <label key={project.id}><input type="checkbox" checked={current.scope.projectIds.includes(project.id)} disabled={busy || currentIsDeleting} onChange={() => updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.includes(project.id) ? current.scope.projectIds.filter((id) => id !== project.id) : [...current.scope.projectIds, project.id] })} /><span>{project.name}</span></label>) : <span>No hay proyectos todavía.</span>}</div>}
               {missingProjectIds.length > 0 && <p className="chat-scope-warning" role="status">{missingProjectIds.length} {missingProjectIds.length === 1 ? 'proyecto seleccionado ya no está disponible' : 'proyectos seleccionados ya no están disponibles'}. No se usarán como contexto. <button type="button" disabled={busy || currentIsDeleting} onClick={() => { if (current) updateScope({ mode: 'selected-projects', projectIds: current.scope.projectIds.filter((id) => !missingProjectIds.includes(id)) }); }}>Quitar del alcance</button></p>}
               <details className="chat-privacy-details">
-                <summary>Privacidad y procesamiento local</summary>
-                <p className="chat-privacy-note"><strong>Local:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché. El alcance elegido se guarda con esta conversación.</p>
+                <summary>Privacidad, modelo y guardado</summary>
+                <p className="chat-privacy-note">{backend === 'browser' ? <><strong>Modelo del navegador:</strong> mensajes y proyectos se procesan en este dispositivo. La primera consulta sobre proyectos puede descargar el modelo semántico local; sus textos no se envían y los pesos se reutilizan desde la caché.</> : backend === 'server' ? <><strong>Servidor local configurado:</strong> la consulta y el contexto seleccionado se envían por la URL HTTPS elegida a ese equipo, donde corre el modelo. El historial y los borradores se autoguardan en este teléfono y no se sincronizan automáticamente con la computadora.</> : <><strong>Cloudflare Workers AI:</strong> el prompt se prepara localmente y no se envía al verificar conexión. Cada solicitud muestra el prompt completo y requiere una aprobación nueva; el destino se identifica antes de enviar. La clave de acceso queda sólo en sessionStorage de esta pestaña, no en las conversaciones ni en localStorage.</>} El alcance elegido se guarda con esta conversación.</p>
               </details>
             </section>
 
-            {modelState === 'idle' && <section className="chat-model-gate"><span className="chat-model-icon"><AssistantIcon name="spark" size={20} /></span><div><h3>Activa el modelo local para empezar</h3><p>La descarga incluye solo sus pesos; tus mensajes y proyectos se quedan en este dispositivo.</p><button className="primary-button" onClick={() => void prepareModel()}>Preparar chat local <AssistantIcon name="arrow" size={14} /></button></div></section>}
-            {modelState === 'loading' && <div className="chat-model-progress" role="status" aria-live="polite"><span className="chat-spinner" />{modelProgress || 'Preparando modelo…'}</div>}
-            {modelState === 'error' && <div className="chat-model-error" role="alert"><p>{modelError}</p><button className="secondary-button" onClick={() => void prepareModel()}>Reintentar preparación</button></div>}
-            {modelState === 'ready' && <div className="chat-model-ready" role="status">{modelProgress || 'Modelo local listo'}</div>}
+            <div className="chat-model-provider">
+              <label htmlFor="chat-provider-select">Motor de respuesta</label>
+              <select id="chat-provider-select" value={backend} disabled={busy || currentIsDeleting} onChange={(event) => { setBackend(event.target.value as ChatBackend); setError(''); setModelProgress(''); }}>
+                <option value="browser">Modelo integrado en el navegador · Qwen 0.5B</option>
+                <option value="server">Ollama / LM Studio en este equipo o en la red</option>
+                <option value="cloudflare">Cloudflare Workers AI · Llama 3.3 70B (por envío aprobado)</option>
+              </select>
+            </div>
+            {backend === 'server' && <section className="chat-local-server-setup" aria-label="Configurar un modelo local de Ollama o LM Studio">
+              <div className="chat-local-server-row">
+                <label className="chat-local-server-url">URL del servidor (localhost o remoto HTTPS)<input type="url" value={serverBaseUrl} spellCheck={false} disabled={serverBusy || busy} onChange={(event) => { setServerBaseUrl(event.target.value); setServerConnected(false); setServerModels([]); setServerError(''); setServerModel(''); }} placeholder="https://equipo.tailnet.ts.net/v1" /></label>
+                <button className="secondary-button" type="button" onClick={() => void connectLocalServer()} disabled={serverBusy || busy}>{serverBusy ? 'Buscando modelos…' : serverConnected ? 'Actualizar modelos' : 'Conectar y buscar modelos'}</button>
+              </div>
+              {serverModels.length > 0 && <label className="chat-local-server-model">Modelo disponible localmente<select value={serverModel} disabled={serverBusy || busy} onChange={(event) => { const model = event.target.value; setServerModel(model); if (serverConnected) saveLocalServerSettings({ baseUrl: serverBaseUrl, model }); }}><option value="">Elige un modelo…</option>{serverModels.map((model) => <option key={model} value={model}>{model}</option>)}</select></label>}
+              {serverError && <p className="chat-local-server-error" role="alert">{serverError}</p>}
+              {serverConnected && serverModel && <p className="chat-local-server-ready" role="status">Listo: <strong>{serverModel}</strong> · el modelo recibe la consulta y el contexto; el historial permanece autoguardado en este teléfono.</p>}
+              <p className="chat-local-server-help">Para usar otra computadora, instala Tailscale en ambos equipos y únelos al mismo tailnet. En la computadora del modelo ejecuta <code>tailscale serve 11434</code> (Ollama) o <code>tailscale serve 1234</code> (LM Studio); pega aquí la URL HTTPS <code>https://equipo.tailnet.ts.net/v1</code> que muestra Tailscale. El servidor debe permitir CORS para <code>{window.location.origin}</code>.</p>
+              <details className="chat-local-server-help-details">
+                <summary>Detalles de seguridad y conexión</summary>
+                <ul>
+                  <li>El teléfono y la computadora deben pertenecer al mismo tailnet y poder acceder a la dirección HTTPS de Tailscale. Mantén el modelo escuchando solo en localhost; Serve lo publica en privado dentro del tailnet. No habilites Funnel ni reenvío de puertos.</li>
+                  <li><strong>Ollama:</strong> agrega el origen exacto de Glyphind a <code>OLLAMA_ORIGINS</code> y reinicia Ollama. <strong>LM Studio:</strong> activa <em>Enable CORS</em> en los ajustes del servidor.</li>
+                  <li>Chrome puede pedir permiso para acceder a la red local; concédelo para que el navegador llegue al tailnet. Un endpoint por IP privada también necesita HTTPS con certificado confiable.</li>
+                  <li>Glyphind rechaza servidores HTTP remotos: desde el sitio HTTPS, los navegadores bloquean de forma no fiable solicitudes HTTP a otra computadora. El modelo sigue ejecutándose en el equipo elegido; aquí no se activa un modelo cloud.</li>
+                </ul>
+              </details>
+            </section>}
+            {backend === 'cloudflare' && <section className="chat-cloudflare-setup" aria-label="Configurar Cloudflare Workers AI">
+              <div className="chat-cloudflare-heading"><strong>Cloudflare Workers AI</strong><span>Modelo fijo: Llama 3.3 70B · máximo {CLOUDFLARE_CHAT_MAX_TOKENS.toLocaleString('es-MX')} tokens de respuesta</span></div>
+              <label className="chat-cloudflare-field">URL HTTPS del Worker<input type="url" value={cloudflareUrl} spellCheck={false} autoComplete="url" disabled={cloudflareBusy || busy} onChange={(event) => { setCloudflareUrl(event.target.value); setCloudflareConnected(false); setCloudflareError(''); }} placeholder="https://glyphind-chat-ai.example.workers.dev" /></label>
+              <label className="chat-cloudflare-field">Clave de acceso de tu Worker (no es un token de cuenta Cloudflare)<input type="password" value={cloudflareToken} autoComplete="new-password" spellCheck={false} disabled={cloudflareBusy || busy} onChange={(event) => { setCloudflareToken(event.target.value); setCloudflareConnected(false); setCloudflareError(''); }} placeholder="Clave guardada sólo en esta pestaña" /></label>
+              <div className="chat-cloudflare-actions"><button className="secondary-button" type="button" onClick={() => void connectCloudflareWorker()} disabled={cloudflareBusy || busy || !cloudflareUrl.trim() || !cloudflareToken.trim()}>{cloudflareBusy ? 'Verificando…' : cloudflareConnected ? 'Verificar conexión' : 'Verificar Worker'}</button>{cloudflareToken && <button className="chat-cloudflare-forget" type="button" disabled={cloudflareBusy || busy} onClick={() => { clearCloudflareChatToken(); setCloudflareToken(''); setCloudflareConnected(false); setCloudflareError(''); }}>Olvidar clave de esta pestaña</button>}</div>
+              {cloudflareError && <p className="chat-cloudflare-error" role="alert">{cloudflareError}</p>}
+              {cloudflareConnected && <p className="chat-cloudflare-ready" role="status">Verificado: <code>{cloudflareUrl}</code> · <code>{CLOUDFLARE_CHAT_MODEL_ID}</code>. La verificación no envió mensajes ni ejecutó inferencia.</p>}
+              <p className="chat-cloudflare-help">Requiere un Worker independiente con binding AI, clave propia, origen permitido y límite de uso. Usa únicamente una URL que controles y confíes; el navegador no recibe credenciales de tu cuenta Cloudflare. El endpoint no se contacta con mensajes hasta que apruebes el prompt completo.</p>
+              <p className="chat-cloudflare-cost">Precio publicado: US$0,293/M tokens de entrada y US$2,253/M de salida. <a href="https://developers.cloudflare.com/workers-ai/platform/pricing/" target="_blank" rel="noreferrer">Ver precios y cuota</a>.</p>
+            </section>}
+            {backend === 'browser' && modelState === 'idle' && <section className="chat-model-gate"><span className="chat-model-icon"><AssistantIcon name="spark" size={20} /></span><div><h3>Activa el modelo local para empezar</h3><p>La descarga incluye solo sus pesos; tus mensajes y proyectos se quedan en este dispositivo.</p><button className="primary-button" onClick={() => void prepareModel()}>Preparar chat local <AssistantIcon name="arrow" size={14} /></button></div></section>}
+            {backend === 'browser' && modelState === 'loading' && <div className="chat-model-progress" role="status" aria-live="polite"><span className="chat-spinner" />{modelProgress || 'Preparando modelo…'}</div>}
+            {backend === 'browser' && modelState === 'error' && <div className="chat-model-error" role="alert"><p>{modelError}</p><button className="secondary-button" onClick={() => void prepareModel()}>Reintentar preparación</button></div>}
+            {backend === 'browser' && modelState === 'ready' && <div className="chat-model-ready" role="status">{modelProgress || 'Modelo local listo'}</div>}
 
             <div className="chat-messages" aria-label="Mensajes de la conversación" aria-live="polite">
               {currentMessages.length === 0 && <div className="chat-empty"><span><AssistantIcon name="spark" size={22} /></span><h3>¿Qué quieres resolver?</h3><p>Pregunta sobre tus proyectos, compara ideas o pide ayuda general. Las respuestas sobre Glyphind mostrarán de qué proyecto provienen.</p><div className="chat-suggestions"><button onClick={() => setCurrent((value) => value ? { ...value, draft: '¿Qué proyectos tengo y de qué trata cada uno?', updatedAt: nextConversationUpdatedAt(value) } : value)} disabled={busy}>Resume mis proyectos</button><button onClick={() => setCurrent((value) => value ? { ...value, draft: 'Compara los temas principales de mis proyectos.', updatedAt: nextConversationUpdatedAt(value) } : value)} disabled={busy}>Compara proyectos</button></div></div>}
@@ -485,16 +674,17 @@ export function ChatAssistant({ projects, onClose, onOpenProject }: Props) {
 
             {error && <div className="chat-inline-error" role="alert">{error}</div>}
             {currentSaveError && <div className="chat-inline-error chat-save-error" role="alert"><span>No se pudo guardar en este dispositivo: {currentSaveError}</span><button type="button" className="secondary-button" onClick={() => { if (current) void autosaver.flush(current.id).catch(() => undefined); }}>Reintentar</button></div>}
-            <div className="chat-cloud-note"><span>Nube opcional</span><span className="chat-cloud-note-copy">No está configurada en esta versión. Si se habilita, verás exactamente qué contenido se enviará y aprobarás cada envío.</span></div>
+            <div className="chat-cloud-note"><span>Nube opcional</span><span className="chat-cloud-note-copy">{backend === 'cloudflare' ? 'La pregunta y el contexto no salen del dispositivo antes de revisar y aprobar cada prompt.' : 'La inferencia cloud no se activa por defecto; puedes elegir Cloudflare para tareas avanzadas y aprobar cada envío.'}</span></div>
             </div>
             <form className="chat-compose" onSubmit={sendMessage}>
               <label className="sr-only" htmlFor="chat-prompt">Mensaje para el asistente</label>
-              <textarea id="chat-prompt" value={currentDraft} onChange={(event) => setCurrent((value) => value ? { ...value, draft: event.target.value, updatedAt: nextConversationUpdatedAt(value) } : value)} placeholder={modelState === 'ready' ? 'Escribe una pregunta…' : 'Escribe aquí; prepara el modelo local para enviar'} rows={2} disabled={busy || currentIsDeleting} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-              <div className="chat-compose-footer"><span className={`chat-save-status is-${currentSaveState}`} role="status" aria-live="polite">{currentIsDeleting ? 'Eliminando conversación…' : currentSaveLabel} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!currentDraft.trim() || busy || currentIsDeleting || modelState !== 'ready'}>{busy ? 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
+              <textarea id="chat-prompt" value={currentDraft} onChange={(event) => setCurrent((value) => value ? { ...value, draft: event.target.value, updatedAt: nextConversationUpdatedAt(value) } : value)} placeholder={chatReady ? 'Escribe una pregunta…' : 'Escribe aquí; conecta o prepara un modelo local para enviar'} rows={2} disabled={busy || currentIsDeleting} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+              <div className="chat-compose-footer"><span className={`chat-save-status is-${currentSaveState}`} role="status" aria-live="polite">{currentIsDeleting ? 'Eliminando conversación…' : currentSaveLabel} · {scopeLabel}</span><button className="primary-button" type="submit" disabled={!currentDraft.trim() || busy || currentIsDeleting || !chatReady}>{busy ? cloudConsent ? 'Revisa el envío…' : cloudSending ? 'Enviando…' : backend === 'cloudflare' ? 'Preparando…' : 'Generando…' : 'Enviar'} <AssistantIcon name="arrow" size={14} /></button></div>
             </form>
           </div>
         </div>
       </section>
+      {cloudConsent && <CloudflareChatConsent endpoint={cloudflareUrl} messages={cloudConsent.prompt} busy={cloudSending} onCancel={cancelCloudSend} onConfirm={() => void confirmCloudSend()} />}
     </div>
   );
 }

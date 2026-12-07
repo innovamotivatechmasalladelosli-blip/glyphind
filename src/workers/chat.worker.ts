@@ -1,6 +1,6 @@
 import { TextStreamer, env, pipeline } from '@huggingface/transformers';
 import type { LocalChatMessage, LocalChatProgress } from '../ai/localChat';
-import { hasWebGpuAdapter, type WebGpuAvailabilityProbe } from '../ai/model-backend';
+import { hasWebGpuAdapter, localChatDtypeForDevice, type WebGpuAvailabilityProbe } from '../ai/model-backend';
 
 type ProgressEvent = { status?: string; file?: string; progress?: number };
 type GeneratorOptions = {
@@ -52,7 +52,7 @@ function progressFor(event: ProgressEvent): LocalChatProgress {
 
 async function createGenerator(id: number, device?: 'webgpu'): Promise<LocalTextGenerator> {
   const result = await pipeline('text-generation', MODEL_ID, {
-    dtype: 'q4',
+    dtype: localChatDtypeForDevice(device ? 'webgpu' : 'wasm'),
     ...(device ? { device } : {}),
     progress_callback: (event: ProgressEvent) => report(id, progressFor(event)),
   });
